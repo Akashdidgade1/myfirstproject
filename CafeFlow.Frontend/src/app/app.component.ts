@@ -2,6 +2,8 @@ import { Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { environment } from '../environments/environment';
+import { NotificationService } from './services/notification.service';
 
 interface Table { id: string; tableNumber: number; capacity: number; status: string; }
 interface MenuItem { id: string; name: string; description?: string; price: number; isAvailable: boolean; }
@@ -20,7 +22,8 @@ interface KitchenTicket { ticketId: string; stationId: string; receivedAt: strin
 })
 export class AppComponent implements OnInit {
   private http = inject(HttpClient);
-  apiUrl = 'http://localhost:5173/api';
+  private notifications = inject(NotificationService);
+  apiUrl = `${environment.apiUrl}/api`;
   email = 'owner@cafeflow.local';
   password = 'CafeFlow123!';
   token = localStorage.getItem('cafeflow_token') ?? '';
@@ -43,7 +46,16 @@ export class AppComponent implements OnInit {
       this.restoreUser();
       this.loadRestaurant();
       this.loadKitchenTickets();
+      this.connectNotifications();
     }
+  }
+
+  private connectNotifications() {
+    this.notifications.connect(this.token).then(() => {
+      this.notifications.on('TableStatusChanged', () => this.loadTables());
+      this.notifications.on('OrderCreated', () => this.loadKitchenTickets());
+      this.notifications.on('ItemReady', () => this.loadKitchenTickets());
+    }).catch(() => this.message = 'Live notifications unavailable');
   }
 
   restoreUser() {
@@ -70,6 +82,8 @@ export class AppComponent implements OnInit {
           this.user = result.user;
           localStorage.setItem('cafeflow_token', this.token);
           this.loadRestaurant();
+          this.loadKitchenTickets();
+          this.connectNotifications();
         },
         error: () => this.message = 'Login failed'
       });
@@ -238,5 +252,6 @@ export class AppComponent implements OnInit {
     localStorage.removeItem('cafeflow_token');
     this.token = '';
     this.user = null;
+    void this.notifications.disconnect();
   }
 }

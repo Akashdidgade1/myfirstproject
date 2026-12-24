@@ -56,16 +56,12 @@
               "buildOptimizer": true
             },
             "development": {
-              "buildOptions": {
-                "vendorChunk": true,
-                "buildOptimizer": false,
-                "optimization": false,
-                "sourceMap": true,
-                "namedChunks": true,
-                "extractLicenses": false,
-                "watch": true,
-                "poll": 250
-              }
+              "vendorChunk": true,
+              "buildOptimizer": false,
+              "optimization": false,
+              "sourceMap": true,
+              "namedChunks": true,
+              "extractLicenses": false
             }
           },
           "defaultConfiguration": "development"
@@ -123,14 +119,7 @@
             }
           }
         }
-      },
-      "install": {
-        "builder": "@angular-devkit/architect:install",
-        "options": {
-          "packageManager": "npm"
-        }
       }
     }
-  },
-  "defaultProject": "cafeflow"
+  }
 }

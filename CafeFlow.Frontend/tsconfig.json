@@ -1,9 +1,9 @@
 {
   "$schema": "./node_modules/@angular/compiler-cli/config/schematic-schema.json",
-  "compileOptions": {
-    "enabled": true,
+  "compilerOptions": {
     "target": "es2022",
     "module": "es2020",
+    "moduleResolution": "bundler",
     "lib": [
       "es2022",
       "dom"

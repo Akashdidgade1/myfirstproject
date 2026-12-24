@@ -89,7 +89,8 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
             items = new[] { new { menuItemId, quantity = 1, specialInstructions = (string?)null } },
             specialInstructions = (string?)null
         });
-        Assert.Equal(HttpStatusCode.OK, orderResponse.StatusCode);
+        Assert.True(orderResponse.StatusCode == HttpStatusCode.OK,
+            await orderResponse.Content.ReadAsStringAsync());
         var order = await orderResponse.Content.ReadFromJsonAsync<JsonElement>();
         var orderId = order.GetProperty("id").GetGuid();
 

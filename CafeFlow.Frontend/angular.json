@@ -1,0 +1,136 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": {
+    "analytics": false,
+    "packageManager": "npm"
+  },
+  "projects": {
+    "cafeflow": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "cf",
+      "architect": {
+        "build": {
+          "builder": "@angular-devkit/build-angular:browser",
+          "options": {
+            "outputPath": "dist/carefow-frontend",
+            "index": "src/index.html",
+            "main": "src/main.ts",
+            "polyfills": "src/polyfills.ts",
+            "tsConfig": "tsconfig.json",
+            "assets": [
+              "src/favicon.ico",
+              "src/assets"
+            ],
+            "styles": [
+              "src/styles.scss"
+            ],
+            "scripts": []
+          },
+          "configurations": {
+            "production": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.prod.ts"
+                }
+              ],
+              "styles": [
+                "src/styles.scss"
+              ],
+              "outputHashing": "all",
+              "index": {
+                "eventTriggers": [
+                  {
+                    "start": "<!-- runtime-dynamic-start -->",
+                    "end": "<!-- runtime-dynamic-end -->"
+                  }
+                ]
+              },
+              "namedChunks": false,
+              "extractLicenses": true,
+              "sourceMap": false,
+              "optimization": true,
+              "buildOptimizer": true
+            },
+            "development": {
+              "buildOptions": {
+                "vendorChunk": true,
+                "buildOptimizer": false,
+                "optimization": false,
+                "sourceMap": true,
+                "namedChunks": true,
+                "extractLicenses": false,
+                "watch": true,
+                "poll": 250
+              }
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "serve": {
+          "builder": "@angular-devkit/build-angular:dev-server",
+          "options": {
+            "browserTarget": "cafeflow:build"
+          },
+          "configurations": {
+            "production": {
+              "browserTarget": "cafeflow:build:production"
+            },
+            "development": {
+              "browserTarget": "cafeflow:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular-devkit/build-angular:karma",
+          "options": {
+            "main": "src/test.ts",
+            "polyfills": "src/polyfills.ts",
+            "tsConfig": "src/tsconfig.spec.json",
+            "karmaConfig": "src/karma.conf.ts",
+            "assets": [
+              "src/favicon.ico",
+              "src/assets"
+            ],
+            "styles": [
+              "src/styles.scss"
+            ],
+            "scripts": []
+          }
+        },
+        "lint": {
+          "builder": "@angular-eslint/builder:eslint",
+          "options": {
+            "lintFile": "src/eslint.config.js"
+          }
+        },
+        "e2e": {
+          "builder": "@angular-devkit/build-angular:app-shell",
+          "options": {
+            "target": "cafeflow:build",
+            "port": 4201
+          },
+          "configurations": {
+            "production": {
+              "options": {
+                "port": 4201,
+                "browserTarget": "cafeflow:build:production"
+              }
+            }
+          }
+        }
+      },
+      "install": {
+        "builder": "@angular-devkit/architect:install",
+        "options": {
+          "packageManager": "npm"
+        }
+      }
+    }
+  },
+  "defaultProject": "cafeflow"
+}

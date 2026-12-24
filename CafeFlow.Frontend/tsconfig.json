@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/@angular/compiler-cli/config/schematic-schema.json",
+  "compileOptions": {
+    "enabled": true,
+    "target": "es2022",
+    "module": "es2020",
+    "lib": [
+      "es2022",
+      "dom"
+    ],
+    "types": [
+      "node"
+    ],
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "skipLibCheck": true,
+    "strictPropertyInitialization": false,
+    "outDir": "./out/tsc",
+    "baseUrl": "./",
+    "paths": {
+      "@cafeflow/*": ["src/app/*"],
+      "@cafeflow/environments/*": ["src/environments/*"]
+    }
+  },
+  "angularCompilerOptions": {
+    "enableI18nLegacyMessageIdFormat": false,
+    "strictInjectionParameters": true,
+    "strictInputAccessModifiers": true,
+    "strictTemplates": true,
+    "compilationAnalysis": {
+      "enabled": true
+    }
+  }
+}

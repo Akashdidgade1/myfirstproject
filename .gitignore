@@ -1,0 +1,31 @@
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Node and Angular
+**/node_modules/
+CafeFlow.Frontend/dist/
+CafeFlow.Frontend/.angular/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+*.local.json
+CafeFlow.Api/appsettings.Development.json
+
+# IDE and OS
+.vs/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Test output
+**/TestResults/
+**/coverage/
+
+# Spec Kit local state
+spec-kit/.venv/

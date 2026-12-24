@@ -1,0 +1,93 @@
+<main class="shell">
+  <header>
+    <div class="brand">CafeFlow</div>
+    <div *ngIf="user" class="user">{{ user.name }} · {{ user.role }} <button class="link" (click)="logout()">Logout</button></div>
+  </header>
+
+  <section class="login" *ngIf="!token">
+    <h1>Restaurant operations</h1>
+    <label>Email <input [(ngModel)]="email" type="email"></label>
+    <label>Password <input [(ngModel)]="password" type="password"></label>
+    <button (click)="login()">Sign in</button>
+    <p class="message">{{ message }}</p>
+  </section>
+
+  <section class="dashboard" *ngIf="token">
+    <div class="heading">
+      <div><p class="eyebrow">Operations</p><h1>Floor dashboard</h1></div>
+      <p class="message">{{ message }}</p>
+    </div>
+
+    <div class="workspace">
+      <section class="panel tables-panel">
+        <h2>Tables</h2>
+        <label>Waiter
+          <select [(ngModel)]="selectedWaiterId">
+            <option *ngFor="let waiter of waiters" [value]="waiter.id">{{ waiter.name }}</option>
+          </select>
+        </label>
+        <div class="tables">
+          <button
+            *ngFor="let table of tables"
+            class="table"
+            [class.selected]="selectedTable?.id === table.id"
+            [class.occupied]="table.status === 'Occupied'"
+            (click)="selectTable(table)">
+            <strong>{{ table.tableNumber }}</strong>
+            <span>{{ table.capacity }} seats</span>
+            <small>{{ table.status }}</small>
+          </button>
+        </div>
+        <button class="primary" [disabled]="!selectedTable || !selectedWaiterId" (click)="createSession()">Open table session</button>
+        <p *ngIf="sessionId" class="session">Active session: {{ sessionId }}</p>
+      </section>
+
+      <section class="panel menu-panel">
+        <h2>Menu</h2>
+        <div class="categories" *ngFor="let category of categories">
+          <h3>{{ category.name }}</h3>
+          <button class="menu-item" *ngFor="let item of category.items" (click)="addToCart(item)">
+            <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
+            <b>${{ item.price.toFixed(2) }}</b>
+          </button>
+        </div>
+      </section>
+
+      <aside class="panel cart-panel">
+        <h2>Order</h2>
+        <div *ngIf="!cart.length" class="empty">Select menu items</div>
+        <div class="cart-row" *ngFor="let entry of cart">
+          <span>{{ entry.item.name }} × {{ entry.quantity }}</span>
+          <button (click)="removeFromCart(entry.item)">Remove</button>
+        </div>
+        <div class="total"><span>Total</span><strong>${{ cartTotal().toFixed(2) }}</strong></div>
+        <button class="primary" [disabled]="!sessionId || !cart.length" (click)="placeOrder()">Create order</button>
+        <button class="secondary" [disabled]="!orderId" (click)="submitOrder()">Submit to kitchen</button>
+
+        <h2>Billing</h2>
+        <button class="secondary" [disabled]="!sessionId" (click)="generateInvoice()">Generate invoice</button>
+        <div *ngIf="invoice" class="invoice">
+          <b>{{ invoice.invoiceNumber }}</b>
+          <span>Subtotal ${{ invoice.subtotal.toFixed(2) }}</span>
+          <span>Tax ${{ invoice.taxTotal.toFixed(2) }}</span>
+          <strong>Total ${{ invoice.total.toFixed(2) }}</strong>
+          <button class="primary" (click)="payInvoice()">Record cash payment</button>
+        </div>
+        <button class="secondary" [disabled]="!sessionId || !invoice" (click)="closeSession()">Close paid session</button>
+      </aside>
+
+      <aside class="panel kitchen-panel">
+        <div class="kitchen-heading">
+          <h2>Kitchen</h2>
+          <button class="link" (click)="loadKitchenTickets()">Refresh</button>
+        </div>
+        <div *ngIf="!kitchenTickets.length" class="empty">No active kitchen tickets</div>
+        <article class="ticket" *ngFor="let ticket of kitchenTickets">
+          <b>Ticket {{ ticket.ticketId.slice(0, 8) }}</b>
+          <div *ngFor="let item of ticket.items">{{ item.quantity }} × {{ item.status }}</div>
+          <button class="secondary" (click)="markTicketReady(ticket)">Mark ready</button>
+        </article>
+      </aside>
+    </div>
+  </section>
+</main>

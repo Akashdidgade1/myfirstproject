@@ -1,0 +1,17 @@
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+WORKDIR /app
+EXPOSE 8080
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY CafeFlow.Api/CafeFlow.Api.csproj CafeFlow.Api/
+COPY CafeFlow.Database/CafeFlow.Database.csproj CafeFlow.Database/
+COPY CafeFlow.Database CafeFlow.Database
+RUN dotnet restore CafeFlow.Api/CafeFlow.Api.csproj
+COPY CafeFlow.Api CafeFlow.Api
+RUN dotnet publish CafeFlow.Api/CafeFlow.Api.csproj -c Release -o /app/publish
+
+FROM base AS final
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "CafeFlow.Api.dll"]

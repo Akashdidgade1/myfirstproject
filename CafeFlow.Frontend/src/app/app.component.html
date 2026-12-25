@@ -1,26 +1,172 @@
 <main class="shell">
   <header>
-    <div class="brand">CafeFlow</div>
-    <div *ngIf="user" class="user">{{ user.name }} · {{ user.role }} <button class="link" (click)="logout()">Logout</button></div>
+    <a class="brand" href="/">CafeFlow<span>·</span></a>
+    <div *ngIf="user && !isQrMode" class="user">
+      <span class="avatar">{{ user.name.charAt(0) }}</span>
+      <span class="user-details"><strong>{{ user.name }}</strong><small>{{ user.role }}</small></span>
+      <button class="link" (click)="logout()">Sign out</button>
+    </div>
   </header>
 
-  <section class="login" *ngIf="!token">
-    <h1>Restaurant operations</h1>
-    <label>Email <input [(ngModel)]="email" type="email"></label>
-    <label>Password <input [(ngModel)]="password" type="password"></label>
-    <button (click)="login()">Sign in</button>
-    <p class="message">{{ message }}</p>
+  <section class="login" *ngIf="!token && !isQrMode">
+    <div class="login-mark">CF</div>
+    <p class="eyebrow">Restaurant operations</p>
+    <h1>Welcome back</h1>
+    <p class="login-subtitle">Sign in to manage your CafeFlow workspace.</p>
+    <form (ngSubmit)="login()">
+      <label>Email address
+        <input [(ngModel)]="email" name="email" type="email" autocomplete="username" required>
+      </label>
+      <label>Password
+        <input [(ngModel)]="password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button class="primary sign-in" type="submit" [disabled]="isSigningIn">
+        {{ isSigningIn ? 'Signing in…' : 'Sign in' }}
+      </button>
+    </form>
+    <p class="message error-message" *ngIf="message" role="alert">{{ message }}</p>
+    <div class="demo-access">
+      <p>Try a demo role</p>
+      <div>
+        <button type="button" class="demo-chip" (click)="useDemoAccount('owner')">Owner</button>
+        <button type="button" class="demo-chip" (click)="useDemoAccount('waiter')">Waiter</button>
+        <button type="button" class="demo-chip" (click)="useDemoAccount('kitchen')">Kitchen</button>
+        <button type="button" class="demo-chip" (click)="useDemoAccount('cashier')">Cashier</button>
+      </div>
+      <small>Demo accounts use the shared demo password.</small>
+    </div>
   </section>
 
-  <section class="dashboard" *ngIf="token">
+  <section class="qr-customer" *ngIf="isQrMode">
     <div class="heading">
-      <div><p class="eyebrow">Operations</p><h1>Floor dashboard</h1></div>
-      <p class="message">{{ message }}</p>
+      <div>
+        <p class="eyebrow">CAFEFLOW / TABLE {{ qrTableNumber || 'ORDERING' }}</p>
+        <h1>Order from your table</h1>
+        <p class="subtitle">Browse the menu and send your order to the kitchen.</p>
+      </div>
+    </div>
+    <p class="message" *ngIf="message" role="status">{{ message }}</p>
+    <div class="qr-workspace">
+      <section class="panel menu-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Menu</p><h2>Available items</h2></div>
+          <span class="count-pill">{{ categories.length }} categories</span>
+        </div>
+        <div class="categories" *ngFor="let category of categories">
+          <h3>{{ category.name }}</h3>
+          <button class="menu-item" *ngFor="let item of category.items" (click)="addToCart(item)">
+            <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
+            <b>{{ item.price | currency }}</b>
+          </button>
+        </div>
+        <p *ngIf="!categories.length && !message" class="empty">Loading the menu…</p>
+      </section>
+
+      <aside class="panel cart-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Your order</p><h2>Cart</h2></div>
+          <span class="count-pill">{{ cart.length }} items</span>
+        </div>
+        <div *ngIf="!cart.length" class="empty">Choose items from the menu to get started.</div>
+        <div class="cart-row" *ngFor="let entry of cart">
+          <span><strong>{{ entry.item.name }}</strong><small>{{ entry.quantity }} × {{ entry.item.price | currency }}</small></span>
+          <button class="remove-button" (click)="removeFromCart(entry.item)" aria-label="Remove item">×</button>
+        </div>
+        <div class="total"><span>Estimated subtotal</span><strong>{{ cartTotal() | currency }}</strong></div>
+        <button class="primary" [disabled]="!cart.length || qrSessionStatus !== 'Occupied' || isQrOrderSubmitting" (click)="placeQrOrder()">
+          {{ isQrOrderSubmitting ? 'Placing order…' : 'Place order' }}
+        </button>
+      </aside>
     </div>
 
+    <section class="panel qr-orders" *ngIf="qrOrders.length">
+      <div class="panel-heading">
+        <div><p class="eyebrow">Progress</p><h2>Your orders</h2></div>
+      </div>
+      <article class="customer-order" *ngFor="let order of qrOrders">
+        <strong>{{ order.orderNumber }}</strong>
+        <span class="status-pill">{{ order.status }}</span>
+        <b>{{ order.total | currency }}</b>
+      </article>
+      <button class="secondary" [disabled]="qrSessionStatus !== 'Occupied' || !qrOrders.length" (click)="requestQrBill()">
+        {{ qrBillRequested ? 'Bill requested' : 'Request bill' }}
+      </button>
+    </section>
+  </section>
+
+  <section class="dashboard" *ngIf="token && !isQrMode">
+    <div class="heading">
+      <div>
+        <p class="eyebrow">CAFEFLOW / {{ user?.role | uppercase }}</p>
+        <h1>{{ user?.role === 'Kitchen' ? 'Kitchen display' : user?.role === 'Cashier' ? 'Cashier desk' : 'Floor operations' }}</h1>
+        <p class="subtitle">Your live view of today’s service.</p>
+      </div>
+      <div class="heading-actions">
+        <span class="live-indicator"><i></i> Live</span>
+        <button class="icon-button" aria-label="Refresh data" (click)="loadRestaurant(); loadKitchenTickets(); loadDailySales()">↻</button>
+      </div>
+    </div>
+
+    <p class="message" *ngIf="message" role="status">{{ message }}</p>
+
+    <section class="metrics" *ngIf="hasRole('Owner', 'Manager')">
+      <article class="metric-card">
+        <span class="metric-label">Today’s sales</span>
+        <strong>{{ dailySales?.totalSales ?? 0 | currency }}</strong>
+        <small>Completed payments</small>
+      </article>
+      <article class="metric-card">
+        <span class="metric-label">Payments</span>
+        <strong>{{ dailySales?.totalOrders ?? 0 }}</strong>
+        <small>Recorded today</small>
+      </article>
+      <article class="metric-card">
+        <span class="metric-label">Average payment</span>
+        <strong>{{ dailySales?.averageOrderValue ?? 0 | currency }}</strong>
+        <small>Today’s average</small>
+      </article>
+      <article class="metric-card">
+        <span class="metric-label">Dining tables</span>
+        <strong>{{ tables.length }}</strong>
+        <small>{{ tables.length ? 'Ready for service' : 'Loading tables' }}</small>
+      </article>
+    </section>
+
+    <section class="panel cashier-panel" *ngIf="hasRole('Cashier') && !canManageFloor">
+      <div class="panel-heading">
+        <div><p class="eyebrow">Payments</p><h2>Cashier desk</h2></div>
+        <button class="link" (click)="loadBillingSessions()">Refresh</button>
+      </div>
+      <label>Active session
+        <select [ngModel]="selectedBillingSessionId" (ngModelChange)="selectBillingSession($event)">
+          <option value="">Select a table session</option>
+          <option *ngFor="let session of billingSessions" [value]="session.id">
+            Table {{ session.tableNumber }} · {{ session.status }}
+          </option>
+        </select>
+      </label>
+      <p *ngIf="!billingSessions.length" class="empty">No active sessions with orders are awaiting billing.</p>
+      <button class="secondary" [disabled]="!sessionId || !!invoice" (click)="generateInvoice()">
+        {{ invoice ? 'Invoice generated' : 'Generate invoice' }}
+      </button>
+      <div *ngIf="invoice" class="invoice">
+        <b>{{ invoice.invoiceNumber }}</b>
+        <span>Subtotal <b>{{ invoice.subtotal | currency }}</b></span>
+        <span>Tax <b>{{ invoice.taxTotal | currency }}</b></span>
+        <span>Discount <b>{{ invoice.discountTotal | currency }}</b></span>
+        <strong>Total <b>{{ invoice.total | currency }}</b></strong>
+        <span class="status-pill">{{ invoice.status }}</span>
+        <button class="primary" [disabled]="invoice.status === 'Paid'" (click)="payInvoice()">Record cash payment</button>
+        <button class="secondary" [disabled]="invoice.status !== 'Paid'" (click)="closeSession()">Close paid session</button>
+      </div>
+    </section>
+
     <div class="workspace">
-      <section class="panel tables-panel">
-        <h2>Tables</h2>
+      <section class="panel tables-panel" *ngIf="canManageFloor">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Floor</p><h2>Tables</h2></div>
+          <span class="count-pill">{{ tables.length }}</span>
+        </div>
         <label>Waiter
           <select [(ngModel)]="selectedWaiterId">
             <option *ngFor="let waiter of waiters" [value]="waiter.id">{{ waiter.name }}</option>
@@ -32,59 +178,125 @@
             class="table"
             [class.selected]="selectedTable?.id === table.id"
             [class.occupied]="table.status === 'Occupied'"
+            [disabled]="table.status !== 'Available'"
             (click)="selectTable(table)">
             <strong>{{ table.tableNumber }}</strong>
             <span>{{ table.capacity }} seats</span>
             <small>{{ table.status }}</small>
           </button>
         </div>
-        <button class="primary" [disabled]="!selectedTable || !selectedWaiterId" (click)="createSession()">Open table session</button>
+        <button class="primary" [disabled]="!selectedTable || !selectedWaiterId" (click)="createSession()">Start a session</button>
         <p *ngIf="sessionId" class="session">Active session: {{ sessionId }}</p>
+        <button *ngIf="sessionId && selectedTable" class="secondary" (click)="createQrLink()">Create customer QR code</button>
+        <div *ngIf="qrCodeImage" class="qr-share">
+          <img [src]="qrCodeImage" [alt]="'QR ordering code for table ' + selectedTable?.tableNumber">
+          <a class="qr-link" [href]="qrLink" target="_blank" rel="noopener">Open customer ordering page</a>
+          <small>Valid until {{ qrExpiresAt | date:'short' }}</small>
+        </div>
       </section>
 
-      <section class="panel menu-panel">
-        <h2>Menu</h2>
-        <div class="categories" *ngFor="let category of categories">
+      <section class="panel menu-panel" *ngIf="canManageFloor">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Catalog</p><h2>Menu</h2></div>
+          <span class="count-pill">{{ categories.length }} categories</span>
+        </div>
+        <label class="search-label">
+          <span class="sr-only">Search menu</span>
+          <input [(ngModel)]="itemSearch" type="search" placeholder="Search menu items…">
+        </label>
+        <p *ngIf="canManageMenu" class="menu-management-hint">Select an item to update its details or availability.</p>
+        <div class="categories" *ngFor="let category of filteredCategories">
           <h3>{{ category.name }}</h3>
-          <button class="menu-item" *ngFor="let item of category.items" (click)="addToCart(item)">
-            <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
-            <b>${{ item.price.toFixed(2) }}</b>
-          </button>
+          <div class="menu-entry" *ngFor="let item of category.items">
+            <button class="menu-item" [disabled]="!sessionId || !item.isAvailable" (click)="addToCart(item)">
+              <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
+              <b>{{ item.price | currency }}</b>
+            </button>
+            <div class="menu-item-actions">
+              <span *ngIf="canManageMenu && !item.isAvailable" class="availability-pill">Unavailable</span>
+              <button *ngIf="canManageMenu" type="button" class="link menu-edit" (click)="editMenuItem(item)">Edit</button>
+            </div>
+          </div>
         </div>
+        <p *ngIf="!sessionId" class="hint">Start a table session before adding menu items.</p>
+        <p *ngIf="itemSearch && !filteredCategories.length" class="empty">No menu items match “{{ itemSearch }}”.</p>
+        <form *ngIf="canManageMenu && editingMenuItem" class="menu-editor" (ngSubmit)="saveMenuItem()">
+          <div>
+            <p class="eyebrow">Edit menu item</p>
+            <h3>{{ editingMenuItem.name }}</h3>
+          </div>
+          <label>Item name
+            <input [(ngModel)]="menuForm.name" name="menuItemName" maxlength="100" required>
+          </label>
+          <label>Description
+            <textarea [(ngModel)]="menuForm.description" name="menuItemDescription" maxlength="1000" rows="2"></textarea>
+          </label>
+          <div class="menu-editor-fields">
+            <label>Price
+              <input [(ngModel)]="menuForm.price" name="menuItemPrice" type="number" min="0" max="99999999.99" step="0.01" required>
+            </label>
+            <label>Prep time (minutes)
+              <input [(ngModel)]="menuForm.preparationTime" name="menuItemPreparationTime" type="number" min="0" step="1" required>
+            </label>
+          </div>
+          <label class="availability-option">
+            <input [(ngModel)]="menuForm.isAvailable" name="menuItemAvailability" type="checkbox">
+            <span>Available to order</span>
+          </label>
+          <div class="menu-editor-actions">
+            <button class="primary" type="submit" [disabled]="isSavingMenuItem">
+              {{ isSavingMenuItem ? 'Saving…' : 'Save changes' }}
+            </button>
+            <button class="secondary" type="button" [disabled]="isSavingMenuItem" (click)="cancelMenuEdit()">Cancel</button>
+          </div>
+        </form>
       </section>
 
-      <aside class="panel cart-panel">
-        <h2>Order</h2>
-        <div *ngIf="!cart.length" class="empty">Select menu items</div>
-        <div class="cart-row" *ngFor="let entry of cart">
-          <span>{{ entry.item.name }} × {{ entry.quantity }}</span>
-          <button (click)="removeFromCart(entry.item)">Remove</button>
+      <aside class="panel cart-panel" *ngIf="canManageFloor">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Current session</p><h2>Order</h2></div>
+          <span class="count-pill">{{ cart.length }} items</span>
         </div>
-        <div class="total"><span>Total</span><strong>${{ cartTotal().toFixed(2) }}</strong></div>
+        <div *ngIf="!cart.length" class="empty">Your order is empty. Choose an item from the menu.</div>
+        <div class="cart-row" *ngFor="let entry of cart">
+          <span><strong>{{ entry.item.name }}</strong><small>{{ entry.quantity }} × {{ entry.item.price | currency }}</small></span>
+          <button class="remove-button" (click)="removeFromCart(entry.item)" aria-label="Remove item">×</button>
+        </div>
+        <div class="total"><span>Estimated subtotal</span><strong>{{ cartTotal() | currency }}</strong></div>
         <button class="primary" [disabled]="!sessionId || !cart.length" (click)="placeOrder()">Create order</button>
-        <button class="secondary" [disabled]="!orderId" (click)="submitOrder()">Submit to kitchen</button>
+        <button class="secondary" [disabled]="!orderId" (click)="submitOrder()">Send to kitchen</button>
 
-        <h2>Billing</h2>
-        <button class="secondary" [disabled]="!sessionId" (click)="generateInvoice()">Generate invoice</button>
+        <div class="subsection" *ngIf="canBill">
+          <div class="panel-heading"><h3>Billing</h3></div>
+          <button class="secondary" [disabled]="!sessionId || !!invoice" (click)="generateInvoice()">
+            {{ invoice ? 'Invoice generated' : 'Generate invoice' }}
+          </button>
         <div *ngIf="invoice" class="invoice">
           <b>{{ invoice.invoiceNumber }}</b>
-          <span>Subtotal ${{ invoice.subtotal.toFixed(2) }}</span>
-          <span>Tax ${{ invoice.taxTotal.toFixed(2) }}</span>
-          <strong>Total ${{ invoice.total.toFixed(2) }}</strong>
-          <button class="primary" (click)="payInvoice()">Record cash payment</button>
+          <span>Subtotal <b>{{ invoice.subtotal | currency }}</b></span>
+          <span>Tax <b>{{ invoice.taxTotal | currency }}</b></span>
+          <strong>Total <b>{{ invoice.total | currency }}</b></strong>
+          <button *ngIf="canTakePayment" class="primary" (click)="payInvoice()">Record cash payment</button>
         </div>
-        <button class="secondary" [disabled]="!sessionId || !invoice" (click)="closeSession()">Close paid session</button>
+          <button *ngIf="canTakePayment" class="secondary" [disabled]="!sessionId || !invoice" (click)="closeSession()">Close paid session</button>
+        </div>
       </aside>
 
-      <aside class="panel kitchen-panel">
+      <aside class="panel kitchen-panel" *ngIf="canUseKitchen">
         <div class="kitchen-heading">
-          <h2>Kitchen</h2>
+          <div><p class="eyebrow">Preparation</p><h2>Kitchen tickets</h2></div>
           <button class="link" (click)="loadKitchenTickets()">Refresh</button>
         </div>
         <div *ngIf="!kitchenTickets.length" class="empty">No active kitchen tickets</div>
         <article class="ticket" *ngFor="let ticket of kitchenTickets">
-          <b>Ticket {{ ticket.ticketId.slice(0, 8) }}</b>
-          <div *ngFor="let item of ticket.items">{{ item.quantity }} × {{ item.status }}</div>
+          <div class="ticket-heading">
+            <b>Ticket {{ ticket.ticketId.slice(0, 8) }}</b>
+            <small>{{ ticket.receivedAt | date:'shortTime' }}</small>
+          </div>
+          <div class="ticket-item" *ngFor="let item of ticket.items">
+            <span>{{ item.quantity }} × {{ item.menuItemId.slice(0, 8) }}</span>
+            <span class="status-pill">{{ item.status }}</span>
+          </div>
           <button class="secondary" (click)="markTicketReady(ticket)">Mark ready</button>
         </article>
       </aside>

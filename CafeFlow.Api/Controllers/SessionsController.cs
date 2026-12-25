@@ -81,6 +81,11 @@ public sealed class SessionsController : ControllerBase
         session.Status = SessionStatus.Closed;
         session.ClosedAt = DateTime.UtcNow;
         session.Table.Status = TableStatus.Available;
+        var qrSessions = await _db.QrSessions
+            .Where(qr => qr.TableId == session.TableId && qr.IsActive)
+            .ToListAsync();
+        foreach (var qrSession in qrSessions)
+            qrSession.IsActive = false;
         await _db.SaveChangesAsync();
         return Ok(new { success = true, sessionId = session.Id });
     }

@@ -22,6 +22,10 @@
       "@cafeflow/environments/*": ["src/environments/*"]
     }
   },
+  "exclude": [
+    "e2e/**/*.ts",
+    "playwright.config.ts"
+  ],
   "angularCompilerOptions": {
     "enableI18nLegacyMessageIdFormat": false,
     "strictInjectionParameters": true,

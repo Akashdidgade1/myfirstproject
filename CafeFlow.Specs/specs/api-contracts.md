@@ -54,7 +54,8 @@ Authenticate user and receive JWT token.
   "user": {
     "id": "guid",
     "name": "string",
-    "role": "string"
+    "role": "string",
+    "restaurantId": "guid"
   }
 }
 ```
@@ -140,10 +141,65 @@ Reserve a table.
 }
 ```
 
+### QR Ordering
+
+#### POST /api/qr/tables/{tableId}/session-token
+Issue a two-hour customer ordering token for the table's active dining session. Owner, manager, or the assigned waiter may issue a token; issuing another token revokes the previous active token for the table.
+
+**Response:**
+```json
+{
+  "token": "opaque-one-time-value",
+  "tableNumber": "int",
+  "expiresAt": "datetime"
+}
+```
+
+Clients should place the token in the URL fragment (not the query string) and send it to the API in the `X-QR-Token` header.
+
+#### GET /api/qr/menu
+Get available menu items for the restaurant/table associated with the QR token.
+
+**Request Header:** `X-QR-Token: <token>`
+
+#### GET /api/qr/session
+Get the open session status and its orders so a customer can refresh the page without losing order context.
+
+**Request Header:** `X-QR-Token: <token>`
+
+#### POST /api/qr/orders
+Create and submit an order for the active QR dining session. Menu prices and stations are resolved by the server.
+
+**Request Header:** `X-QR-Token: <token>`
+
+**Request Body:**
+```json
+{
+  "items": [
+    {
+      "menuItemId": "guid",
+      "quantity": "int",
+      "specialInstructions": "string"
+    }
+  ],
+  "specialInstructions": "string"
+}
+```
+
+#### GET /api/qr/orders/{id}
+Get the current status of an order belonging to the QR token's active dining session.
+
+**Request Header:** `X-QR-Token: <token>`
+
+#### POST /api/qr/bill-request
+Request billing for the active QR dining session. New orders are rejected after a bill request.
+
+**Request Header:** `X-QR-Token: <token>`
+
 ### Menu
 
 #### GET /api/restaurants/{restaurantId}/menu
-Get complete menu with categories and items.
+Get active categories and available items for customer and waiter ordering.
 
 **Response:**
 ```json
@@ -168,6 +224,25 @@ Get complete menu with categories and items.
   ]
 }
 ```
+
+#### GET /api/management/menu?restaurantId={restaurantId}
+Get all menu items, including unavailable items, for an owner or manager. Owners may select any restaurant; managers are restricted to their restaurant.
+
+#### PUT /api/management/menu/items/{id}
+Update an existing menu item's name, description, price, preparation time, and availability. Requires the Owner or Manager role and restaurant authorization.
+
+**Request Body:**
+```json
+{
+  "name": "string",
+  "description": "string",
+  "price": "decimal",
+  "isAvailable": "boolean",
+  "preparationTime": "int"
+}
+```
+
+Successful updates emit `MenuItemUpdated` to the restaurant's authenticated SignalR clients.
 
 #### GET /api/menu/items/{id}
 Get specific menu item details.
@@ -598,6 +673,19 @@ Sent when table status changes.
   "tableNumber": "int",
   "oldStatus": "string",
   "newStatus": "string",
+  "timestamp": "datetime"
+}
+```
+
+##### MenuItemUpdated
+Sent to authenticated clients in the affected restaurant after a menu item changes.
+
+**Payload:**
+```json
+{
+  "itemId": "guid",
+  "restaurantId": "guid",
+  "isAvailable": "boolean",
   "timestamp": "datetime"
 }
 ```

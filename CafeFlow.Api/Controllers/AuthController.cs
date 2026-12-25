@@ -65,7 +65,13 @@ public sealed class AuthController : ControllerBase
         {
             token = new JwtSecurityTokenHandler().WriteToken(token),
             expiresAt = expires,
-            user = new { id = user.Id, name = user.Name, role = user.Role.ToString() }
+            user = new
+            {
+                id = user.Id,
+                name = user.Name,
+                role = user.Role.ToString(),
+                restaurantId = user.RestaurantId
+            }
         });
     }
 

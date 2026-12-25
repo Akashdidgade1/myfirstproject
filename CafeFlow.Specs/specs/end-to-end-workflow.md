@@ -403,11 +403,10 @@ Available Table
 
 1. **Order Numbering**: Should order numbers be sequential per day or globally unique?
 2. **Session Timeout**: Should Occupied sessions auto-transition after inactivity period?
-3. **QR Session Expiry**: How long should QR sessions remain valid?
-4. **Table Release**: Can waiters release tables without closing sessions?
-5. **Multi-Session Tables**: Should large tables support multiple simultaneous sessions?
-6. **Payment Verification**: How should UPI and card payments be verified?
-7. **Refund Authorization**: Who can authorize refunds and what is the approval process?
-8. **Tax Configuration**: How are tax rates configured per item type and location?
-9. **Report Granularity**: Should reports be hourly, daily, weekly, or monthly?
-10. **Data Retention**: How long should historical data be retained?
+3. **Table Release**: Can waiters release tables without closing sessions?
+4. **Multi-Session Tables**: Should large tables support multiple simultaneous sessions?
+5. **Payment Verification**: How should UPI and card payments be verified?
+6. **Refund Authorization**: Who can authorize refunds and what is the approval process?
+7. **Tax Configuration**: How are tax rates configured per item type and location?
+8. **Report Granularity**: Should reports be hourly, daily, weekly, or monthly?
+9. **Data Retention**: How long should historical data be retained?

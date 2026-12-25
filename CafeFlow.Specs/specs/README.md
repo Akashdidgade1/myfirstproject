@@ -1,9 +1,9 @@
 # CafeFlow Product Specification - Summary
 
-**Version**: 1.0.0  
-**Status**: Ready for Review  
-**Created**: 2026-12-24  
-**Last Updated**: 2026-12-24
+**Version**: 1.0.0
+**Status**: In Progress
+**Created**: 2026-12-24
+**Last Updated**: 2026-12-26
 
 ## Overview
 
@@ -17,9 +17,9 @@ This document provides a comprehensive summary of the CafeFlow restaurant manage
 |---|---|
 | CafeFlow MVP Completion | [`001-cafeflow-mvp-completion/spec.md`](./001-cafeflow-mvp-completion/spec.md) |
 
-The feature specification passed the requirements quality checklist and is ready for the planning phase.
+The feature specification passed the requirements quality checklist. Planning is recorded in the feature folder; implementation and verification are in progress.
 
-The following 11 specifications have been created as required:
+The following 13 specifications have been created as required:
 
 | # | Specification | File |
 |---|---------------|------|
@@ -89,27 +89,26 @@ The following business decisions need clarification before implementation:
 2. **Session Timeout**: Should Occupied sessions auto-transition to Billing Requested after inactivity?
 3. **Table Release**: Can a waiter release a table without closing the session (e.g., customer left)?
 4. **Multi-Session Tables**: Should some tables support multiple simultaneous sessions (e.g., large parties)?
-5. **QR Session Expiry**: How long should QR-generated sessions remain valid?
 
 ### Payment Processing
-6. **Payment Verification**: How should UPI and card payments be verified (gateway callback, manual entry, etc.)?
-7. **Refund Authorization**: Who can authorize refunds and what is the approval process?
-8. **Split Payments**: Should there be limits on number of payment methods per transaction?
+5. **Payment Verification**: How should UPI and card payments be verified (gateway callback, manual entry, etc.)?
+6. **Refund Authorization**: Who can authorize refunds and what is the approval process?
+7. **Split Payments**: Should there be limits on number of payment methods per transaction?
 
 ### Kitchen Operations
-9. **Station Assignment**: Should station assignment be automatic (based on menu item) or manual?
-10. **Prep Time Display**: Should estimated prep times be configurable per item?
-11. **Order Priority**: Should urgent/priority orders be highlighted differently?
+8. **Station Assignment**: Should station assignment be automatic (based on menu item) or manual?
+9. **Prep Time Display**: Should estimated prep times be configurable per item?
+10. **Order Priority**: Should urgent/priority orders be highlighted differently?
 
 ### Reporting and Analytics
-12. **Report Granularity**: Should reports be hourly, daily, weekly, or monthly?
-13. **Data Retention**: How long should historical data be retained?
-14. **Export Formats**: Should reports be exportable to CSV, PDF, or other formats?
+11. **Report Granularity**: Should reports be hourly, daily, weekly, or monthly?
+12. **Data Retention**: How long should historical data be retained?
+13. **Export Formats**: Should reports be exportable to CSV, PDF, or other formats?
 
 ### System Configuration
-15. **Tax Rate Storage**: Should tax rates be stored as simple percentages or with complex rules?
-16. **Menu Versioning**: Should menu items be versioned or updated in place?
-17. **API Versioning**: Should API be versioned (e.g., /api/v1/)?
+14. **Tax Rate Storage**: Should tax rates be stored as simple percentages or with complex rules?
+15. **Menu Versioning**: Should menu items be versioned or updated in place?
+16. **API Versioning**: Should API be versioned (e.g., /api/v1/)?
 
 ## Test Coverage
 
@@ -122,12 +121,12 @@ The test scenarios specification includes:
 - 4 Owner Dashboard test scenarios
 - 3 Real-Time Notifications test scenarios
 
-## Next Steps
+## Current Delivery Status
 
-1. **Review**: Stakeholders should review all specifications
-2. **Clarify**: Unresolved business decisions need to be addressed
-3. **Approve**: Once all questions are answered, specifications are ready for implementation
-4. **Implement**: Development can begin with clear requirements
+- QR customer ordering now supports staff-issued two-hour table links, QR menu display, server-priced order submission, status refresh, and bill requests; tokens are revoked when the session closes.
+- API integration tests (6 passed), the Angular build, and one Playwright role-matrix test for Owner, Waiter, Kitchen, and Cashier pass. The QR-to-paid-session Playwright scenario is written but remains unverified against the currently running API.
+- Refunds, complete tenant scoping, durable order idempotency, audit trails, and several reporting/dashboard requirements remain unimplemented or unverified.
+- See the feature `plan.md` and `tasks.md` for the implementation sequence and outstanding acceptance work.
 
 ## Document References
 

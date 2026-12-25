@@ -122,4 +122,5 @@ System maintains complete history of session activities and modifications.
 2. **Session Timeout**: Should Occupied sessions auto-transition to Billing Requested after inactivity?
 3. **Table Release**: Can a waiter release a table without closing the session (e.g., customer left)?
 4. **Multi-Session Tables**: Should some tables support multiple simultaneous sessions (e.g., large parties)?
-5. **QR Session Expiry**: How long should QR-generated sessions remain valid?
+
+QR ordering tokens expire after two hours and are revoked when staff issue a replacement or close the dining session.

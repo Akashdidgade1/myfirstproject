@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: In Progress
 
 **Input**: User description: "Complete the CafeFlow MVP with QR and waiter-assisted ordering, unified dining sessions, kitchen coordination, billing, payments, real-time updates, and role-based operations."
 
@@ -134,6 +134,7 @@ Kitchen staff view station-filtered tickets, update preparation status, mark ite
 - The MVP serves one restaurant or a small chain through explicit restaurant-scoped data.
 - Stable local or restaurant Wi-Fi is available for QR ordering and live updates.
 - Printed QR codes encode a short-lived session rather than trusted permanent customer identity.
+- QR ordering links expire after two hours, are invalidated when the dining session closes, and are replaced when staff issue a new link for the table.
 - Payment gateways are represented by provider abstractions; external provider settlement is confirmed before final payment verification.
 - Tax and discount rules are simple enough for server-side invoice calculation in MVP.
 - The MVP targets mobile web and tablet browsers, not native mobile applications or hardware POS devices.

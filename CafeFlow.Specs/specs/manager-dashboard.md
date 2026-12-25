@@ -62,6 +62,8 @@ Manager updates menu item availability in real-time.
 
 **Why this priority**: Enables dynamic menu management based on inventory or specials.
 
+**Implementation**: Owners and managers can edit existing menu item names, descriptions, prices, preparation times, and availability. The management menu includes unavailable items; the public restaurant menu continues to return only available items. Updates are scoped to the user's restaurant (owners may manage any restaurant), validated by the API, and broadcast to restaurant clients.
+
 **Independent Test**: Update menu availability, verify it's reflected to customers and waiters.
 
 **Acceptance Scenarios**:

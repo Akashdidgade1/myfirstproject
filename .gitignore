@@ -8,6 +8,8 @@
 **/node_modules/
 CafeFlow.Frontend/dist/
 CafeFlow.Frontend/.angular/
+CafeFlow.Frontend/playwright-report/
+CafeFlow.Frontend/test-results/
 *.tsbuildinfo
 
 # Environment and secrets

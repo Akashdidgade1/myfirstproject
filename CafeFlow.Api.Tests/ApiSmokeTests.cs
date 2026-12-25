@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace CafeFlow.Api.Tests;
@@ -13,7 +14,12 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
 
     public ApiSmokeTests(WebApplicationFactory<Program> factory)
     {
-        _factory = factory.WithWebHostBuilder(_ => { });
+        _factory = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["UseInMemoryDatabase"] = "true"
+                })));
     }
 
     [Fact]
@@ -55,6 +61,133 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public async Task MenuManagement_UpdatesAvailabilityAndRestrictsAccess()
+    {
+        using var client = _factory.CreateClient();
+        var ownerLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "owner@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var ownerLogin = await ownerLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var ownerToken = ownerLogin.GetProperty("token").GetString();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+
+        var restaurants = await client.GetFromJsonAsync<JsonElement>("/api/restaurants");
+        var restaurantId = restaurants.EnumerateArray().First().GetProperty("id").GetGuid();
+        var managementMenu = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/management/menu?restaurantId={restaurantId}");
+        var menuItem = managementMenu.GetProperty("categories").EnumerateArray()
+            .SelectMany(category => category.GetProperty("items").EnumerateArray())
+            .First();
+        var menuItemId = menuItem.GetProperty("id").GetGuid();
+        var originalAvailability = menuItem.GetProperty("isAvailable").GetBoolean();
+
+        var invalidUpdate = await client.PutAsJsonAsync($"/api/management/menu/items/{menuItemId}", new
+        {
+            name = menuItem.GetProperty("name").GetString(),
+            description = menuItem.GetProperty("description").ValueKind == JsonValueKind.Null
+                ? null
+                : menuItem.GetProperty("description").GetString(),
+            price = -1,
+            isAvailable = false,
+            preparationTime = menuItem.GetProperty("preparationTime").GetInt32()
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidUpdate.StatusCode);
+
+        try
+        {
+            var update = await client.PutAsJsonAsync($"/api/management/menu/items/{menuItemId}", new
+            {
+                name = menuItem.GetProperty("name").GetString(),
+                description = menuItem.GetProperty("description").ValueKind == JsonValueKind.Null
+                    ? null
+                    : menuItem.GetProperty("description").GetString(),
+                price = menuItem.GetProperty("price").GetDecimal(),
+                isAvailable = false,
+                preparationTime = menuItem.GetProperty("preparationTime").GetInt32()
+            });
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+            var updatedMenu = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/management/menu?restaurantId={restaurantId}");
+            var updatedItem = updatedMenu.GetProperty("categories").EnumerateArray()
+                .SelectMany(category => category.GetProperty("items").EnumerateArray())
+                .Single(item => item.GetProperty("id").GetGuid() == menuItemId);
+            Assert.False(updatedItem.GetProperty("isAvailable").GetBoolean());
+
+            client.DefaultRequestHeaders.Authorization = null;
+            var publicMenu = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/restaurants/{restaurantId}/menu");
+            Assert.DoesNotContain(publicMenu.GetProperty("categories").EnumerateArray()
+                .SelectMany(category => category.GetProperty("items").EnumerateArray()),
+                item => item.GetProperty("id").GetGuid() == menuItemId);
+        }
+        finally
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+            var restore = await client.PutAsJsonAsync($"/api/management/menu/items/{menuItemId}", new
+            {
+                name = menuItem.GetProperty("name").GetString(),
+                description = menuItem.GetProperty("description").ValueKind == JsonValueKind.Null
+                    ? null
+                    : menuItem.GetProperty("description").GetString(),
+                price = menuItem.GetProperty("price").GetDecimal(),
+                isAvailable = originalAvailability,
+                preparationTime = menuItem.GetProperty("preparationTime").GetInt32()
+            });
+            Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+        }
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var anonymousGet = await client.GetAsync($"/api/management/menu?restaurantId={restaurantId}");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousGet.StatusCode);
+
+        var waiterLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "waiter@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var waiterLogin = await waiterLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", waiterLogin.GetProperty("token").GetString());
+        var waiterGet = await client.GetAsync($"/api/management/menu?restaurantId={restaurantId}");
+        var waiterUpdate = await client.PutAsJsonAsync($"/api/management/menu/items/{menuItemId}", new
+        {
+            name = menuItem.GetProperty("name").GetString(),
+            description = menuItem.GetProperty("description").ValueKind == JsonValueKind.Null
+                ? null
+                : menuItem.GetProperty("description").GetString(),
+            price = menuItem.GetProperty("price").GetDecimal(),
+            isAvailable = false,
+            preparationTime = menuItem.GetProperty("preparationTime").GetInt32()
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, waiterGet.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, waiterUpdate.StatusCode);
+    }
+
+    [Fact]
+    public async Task NotificationHub_RequiresAuthentication()
+    {
+        using var client = _factory.CreateClient();
+        var path = "/notificationHub/negotiate?negotiateVersion=1";
+        var anonymousResponse = await client.PostAsync(path, new StringContent(""));
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "owner@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var login = await loginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", login.GetProperty("token").GetString());
+
+        var authenticatedResponse = await client.PostAsync(path, new StringContent(""));
+        Assert.Equal(HttpStatusCode.OK, authenticatedResponse.StatusCode);
+    }
+
+    [Fact]
     public async Task CoreWorkflow_FromSessionThroughPaidSession_Succeeds()
     {
         using var client = _factory.CreateClient();
@@ -70,7 +203,9 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
         var restaurants = await client.GetFromJsonAsync<JsonElement>("/api/restaurants");
         var restaurantId = restaurants.EnumerateArray().First().GetProperty("id").GetGuid();
         var tables = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/tables");
-        var tableId = tables.EnumerateArray().First().GetProperty("id").GetGuid();
+        var selectedTable = tables.EnumerateArray().First();
+        var tableId = selectedTable.GetProperty("id").GetGuid();
+        var tableNumber = selectedTable.GetProperty("tableNumber").GetInt32();
         var waiters = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/waiters");
         var waiterId = waiters.EnumerateArray().First().GetProperty("id").GetGuid();
         var menu = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/menu");
@@ -97,6 +232,57 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
         var submitResponse = await client.PutAsJsonAsync($"/api/orders/{orderId}/submit", new { });
         Assert.Equal(HttpStatusCode.OK, submitResponse.StatusCode);
 
+        var orderDetailsResponse = await client.GetAsync($"/api/orders/{orderId}");
+        Assert.Equal(HttpStatusCode.OK, orderDetailsResponse.StatusCode);
+        var orderDetails = await orderDetailsResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(orderId, orderDetails.GetProperty("id").GetGuid());
+        Assert.Equal("Submitted", orderDetails.GetProperty("status").GetString());
+        var orderItem = orderDetails.GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(menuItemId, orderItem.GetProperty("menuItemId").GetGuid());
+        Assert.Equal(1, orderItem.GetProperty("quantity").GetInt32());
+
+        var kitchenLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "kitchen@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        Assert.Equal(HttpStatusCode.OK, kitchenLoginResponse.StatusCode);
+        var kitchenLogin = await kitchenLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", kitchenLogin.GetProperty("token").GetString());
+
+        var kitchenTickets = await client.GetFromJsonAsync<JsonElement>("/api/kitchen/tickets");
+        var ticket = kitchenTickets.EnumerateArray()
+            .Single(item => item.GetProperty("ticketId").GetGuid() == orderId);
+        var itemIds = ticket.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("itemId").GetGuid())
+            .ToArray();
+        var readyResponse = await client.PutAsJsonAsync($"/api/kitchen/tickets/{orderId}/ready", new
+        {
+            itemIds,
+            markAllReady = false
+        });
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+        var remainingTickets = await client.GetFromJsonAsync<JsonElement>("/api/kitchen/tickets");
+        Assert.DoesNotContain(remainingTickets.EnumerateArray(),
+            item => item.GetProperty("ticketId").GetGuid() == orderId);
+
+        var cashierLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "cashier@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        Assert.Equal(HttpStatusCode.OK, cashierLoginResponse.StatusCode);
+        var cashierLogin = await cashierLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", cashierLogin.GetProperty("token").GetString());
+
+        var billableSessions = await client.GetFromJsonAsync<JsonElement>("/api/billing/sessions");
+        var billableSession = billableSessions.EnumerateArray()
+            .Single(item => item.GetProperty("id").GetGuid() == sessionId);
+        Assert.Equal(tableNumber, billableSession.GetProperty("tableNumber").GetInt32());
+        Assert.Equal(JsonValueKind.Null, billableSession.GetProperty("invoice").ValueKind);
+
         var invoiceResponse = await client.PostAsJsonAsync("/api/billing/invoice", new
         {
             sessionId,
@@ -106,6 +292,11 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
         var invoice = await invoiceResponse.Content.ReadFromJsonAsync<JsonElement>();
         var invoiceId = invoice.GetProperty("invoiceId").GetGuid();
         var total = invoice.GetProperty("total").GetDecimal();
+        billableSessions = await client.GetFromJsonAsync<JsonElement>("/api/billing/sessions");
+        billableSession = billableSessions.EnumerateArray()
+            .Single(item => item.GetProperty("id").GetGuid() == sessionId);
+        Assert.Equal(invoiceId, billableSession.GetProperty("invoice").GetProperty("invoiceId").GetGuid());
+        Assert.Equal("Generated", billableSession.GetProperty("invoice").GetProperty("status").GetString());
 
         var paymentResponse = await client.PostAsJsonAsync("/api/payments", new
         {
@@ -120,6 +311,104 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
 
         var closeResponse = await client.PutAsJsonAsync($"/api/sessions/{sessionId}/close", new { });
         Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task QrCustomer_CanOrderRequestBillAndUseRevokedTokenIsDenied()
+    {
+        using var client = _factory.CreateClient();
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "owner@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var login = await loginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var ownerToken = login.GetProperty("token").GetString();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+
+        var restaurants = await client.GetFromJsonAsync<JsonElement>("/api/restaurants");
+        var restaurantId = restaurants.EnumerateArray().First().GetProperty("id").GetGuid();
+        var tables = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/tables");
+        var table = tables.EnumerateArray().Last();
+        var tableId = table.GetProperty("id").GetGuid();
+        var waiters = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/waiters");
+        var waiterId = waiters.EnumerateArray().First().GetProperty("id").GetGuid();
+
+        var sessionResponse = await client.PostAsJsonAsync("/api/sessions", new { tableId, waiterId });
+        Assert.Equal(HttpStatusCode.OK, sessionResponse.StatusCode);
+        var session = await sessionResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var sessionId = session.GetProperty("id").GetGuid();
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var noTokenResponse = await client.GetAsync("/api/qr/menu");
+        Assert.Equal(HttpStatusCode.Unauthorized, noTokenResponse.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        var tokenResponse = await client.PostAsJsonAsync($"/api/qr/tables/{tableId}/session-token", new { });
+        Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
+        var tokenResult = await tokenResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var qrToken = tokenResult.GetProperty("token").GetString()
+            ?? throw new InvalidOperationException("QR token was not returned");
+
+        client.DefaultRequestHeaders.Authorization = null;
+        client.DefaultRequestHeaders.Add("X-QR-Token", qrToken);
+        var menu = await client.GetFromJsonAsync<JsonElement>("/api/qr/menu");
+        Assert.Equal(table.GetProperty("tableNumber").GetInt32(), menu.GetProperty("tableNumber").GetInt32());
+        var menuItem = menu.GetProperty("categories").EnumerateArray()
+            .First().GetProperty("items").EnumerateArray().First();
+        var menuItemId = menuItem.GetProperty("id").GetGuid();
+        var menuItemPrice = menuItem.GetProperty("price").GetDecimal();
+
+        var orderResponse = await client.PostAsJsonAsync("/api/qr/orders", new
+        {
+            items = new[] { new { menuItemId, quantity = 2, specialInstructions = "No sugar" } },
+            specialInstructions = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, orderResponse.StatusCode);
+        var order = await orderResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var orderId = order.GetProperty("id").GetGuid();
+        Assert.Equal("Submitted", order.GetProperty("status").GetString());
+        Assert.Equal(menuItemPrice * 2, order.GetProperty("subtotal").GetDecimal());
+
+        var orderStatus = await client.GetFromJsonAsync<JsonElement>($"/api/qr/orders/{orderId}");
+        Assert.Equal("Submitted", orderStatus.GetProperty("status").GetString());
+        var qrSession = await client.GetFromJsonAsync<JsonElement>("/api/qr/session");
+        Assert.Equal("Occupied", qrSession.GetProperty("status").GetString());
+        Assert.Single(qrSession.GetProperty("orders").EnumerateArray());
+
+        var billRequest = await client.PostAsJsonAsync("/api/qr/bill-request", new { });
+        Assert.Equal(HttpStatusCode.OK, billRequest.StatusCode);
+        Assert.Equal("BillingRequested",
+            (await billRequest.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        qrSession = await client.GetFromJsonAsync<JsonElement>("/api/qr/session");
+        Assert.Equal("BillingRequested", qrSession.GetProperty("status").GetString());
+
+        client.DefaultRequestHeaders.Remove("X-QR-Token");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        var invoiceResponse = await client.PostAsJsonAsync("/api/billing/invoice", new
+        {
+            sessionId,
+            discounts = Array.Empty<object>()
+        });
+        Assert.Equal(HttpStatusCode.OK, invoiceResponse.StatusCode);
+        var invoice = await invoiceResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var paymentResponse = await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId = invoice.GetProperty("invoiceId").GetGuid(),
+            method = "Cash",
+            amount = invoice.GetProperty("total").GetDecimal(),
+            referenceNumber = (string?)null,
+            cardLastFour = (string?)null,
+            upiTransactionId = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, paymentResponse.StatusCode);
+
+        var closeResponse = await client.PutAsJsonAsync($"/api/sessions/{sessionId}/close", new { });
+        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+        client.DefaultRequestHeaders.Add("X-QR-Token", qrToken);
+        var revokedTokenResponse = await client.GetAsync("/api/qr/menu");
+        Assert.Equal(HttpStatusCode.Unauthorized, revokedTokenResponse.StatusCode);
     }
 
     private sealed class LoginResult

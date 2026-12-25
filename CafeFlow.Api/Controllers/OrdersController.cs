@@ -100,8 +100,33 @@ public sealed class OrdersController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
     {
-        var order = await _db.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
-        return order is null ? NotFound() : Ok(order);
+        var order = await _db.Orders.AsNoTracking()
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id);
+        if (order is null) return NotFound();
+
+        return Ok(new
+        {
+            id = order.Id,
+            orderNumber = order.OrderNumber,
+            sessionId = order.SessionId,
+            source = order.Source.ToString(),
+            status = order.Status.ToString(),
+            items = order.Items.Select(item => new
+            {
+                id = item.Id,
+                menuItemId = item.MenuItemId,
+                quantity = item.Quantity,
+                unitPrice = item.UnitPrice,
+                totalPrice = item.TotalPrice,
+                specialInstructions = item.SpecialInstructions,
+                status = item.Status.ToString()
+            }),
+            subtotal = order.Subtotal,
+            taxTotal = order.TaxTotal,
+            discountTotal = order.DiscountTotal,
+            total = order.Total
+        });
     }
 
     [HttpPut("{id:guid}/submit")]

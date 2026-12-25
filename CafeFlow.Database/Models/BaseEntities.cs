@@ -418,7 +418,6 @@ public class Invoice
     public DateTime? ClosedAt { get; set; }
     public Guid? ClosedById { get; set; }
 
-    public Restaurant Restaurant { get; set; } = null!;
     public DiningSession Session { get; set; } = null!;
     public User GeneratedBy { get; set; } = null!;
     public User? ClosedBy { get; set; }

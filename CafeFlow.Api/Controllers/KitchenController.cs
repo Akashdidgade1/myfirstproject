@@ -30,10 +30,10 @@ public sealed class KitchenController : ControllerBase
                         i.Order.Status == OrderStatus.Accepted ||
                         i.Order.Status == OrderStatus.Preparing)
             .ToListAsync();
-        var grouped = tickets.GroupBy(i => i.StationId).Select(g => new
+        var grouped = tickets.GroupBy(i => new { i.OrderId, i.StationId }).Select(g => new
         {
-            ticketId = g.Min(i => i.OrderId),
-            stationId = g.Key,
+            ticketId = g.Key.OrderId,
+            stationId = g.Key.StationId,
             receivedAt = g.Min(i => i.CreatedAt),
             items = g.Select(i => new
             {
@@ -50,14 +50,16 @@ public sealed class KitchenController : ControllerBase
     [HttpPut("tickets/{id:guid}/ready")]
     public async Task<IActionResult> MarkReady(Guid id, ReadyRequest request)
     {
-        var items = await _db.OrderItems.Include(i => i.Order)
-            .Where(i => i.OrderId == id &&
-                        (request.MarkAllReady || request.ItemIds.Contains(i.Id)))
-            .ToListAsync();
+        var order = await _db.Orders.Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id);
+        if (order is null) return NotFound();
+
+        var items = order.Items
+            .Where(i => request.MarkAllReady || request.ItemIds.Contains(i.Id))
+            .ToList();
         if (items.Count == 0) return NotFound();
 
         foreach (var item in items) item.Status = KitchenItemStatus.Ready;
-        var order = items.First().Order;
         if (order.Items.All(i => i.Status == KitchenItemStatus.Ready))
             order.Status = OrderStatus.Ready;
         await _db.SaveChangesAsync();

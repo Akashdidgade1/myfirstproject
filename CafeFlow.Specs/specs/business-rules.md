@@ -164,8 +164,8 @@ This specification defines the business rules and constraints that govern the Ca
 
 ### T-002: QR Code Validation
 **Rule**: QR session token MUST be valid before allowing ordering.
-**Implementation**: JWT token validation with expiry check.
-**Validation**: Token must be valid and not expired.
+**Implementation**: A random, table-scoped token is stored as a hash and expires two hours after issuance.
+**Validation**: Token must be active, unexpired, associated with the same restaurant/table, and backed by an open dining session. Reissuing a token or closing the session revokes it.
 **Error**: AUTH_002 if token expired, AUTH_003 if invalid.
 
 ## Discount Business Rules

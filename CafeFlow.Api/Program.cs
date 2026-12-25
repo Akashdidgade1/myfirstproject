@@ -56,6 +56,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = builder.Configuration["Jwt:Audience"],
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/notificationHub"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
     });
 builder.Services.AddAuthorization(options =>
 {
@@ -66,7 +80,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy => policy
-        .WithOrigins("http://localhost:4200")
+        .WithOrigins("http://localhost:4200", "http://127.0.0.1:4200")
         .AllowAnyHeader()
         .AllowAnyMethod()
         .AllowCredentials());
@@ -121,7 +135,18 @@ static async Task SeedAsync(ApplicationDbContext db)
     await db.SaveChangesAsync();
 }
 
-public sealed class NotificationHub : Hub;
+[Authorize]
+public sealed class NotificationHub : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        var restaurantId = Context.User?.FindFirst("restaurantId")?.Value;
+        if (!string.IsNullOrEmpty(restaurantId))
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"restaurant:{restaurantId}");
+
+        await base.OnConnectedAsync();
+    }
+}
 public static class CafeFlowSequences
 {
     public static int Order;

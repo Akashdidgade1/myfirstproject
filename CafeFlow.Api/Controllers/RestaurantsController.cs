@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CafeFlow.Database;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,8 +17,16 @@ public sealed class RestaurantsController : ControllerBase
 
     [HttpGet("restaurants")]
     [Authorize(Policy = "Operations")]
-    public async Task<IActionResult> GetRestaurants() =>
-        Ok(await _db.Restaurants.ToListAsync());
+    public async Task<IActionResult> GetRestaurants()
+    {
+        if (User.IsInRole("Owner"))
+            return Ok(await _db.Restaurants.ToListAsync());
+
+        if (!Guid.TryParse(User.FindFirstValue("restaurantId"), out var restaurantId))
+            return Forbid();
+
+        return Ok(await _db.Restaurants.Where(restaurant => restaurant.Id == restaurantId).ToListAsync());
+    }
 
     [HttpGet("restaurants/{id:guid}")]
     [Authorize(Policy = "Operations")]

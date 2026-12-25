@@ -16,6 +16,40 @@ public sealed class BillingController : ControllerBase
 
     public BillingController(ApplicationDbContext db) => _db = db;
 
+    [HttpGet("sessions")]
+    public async Task<IActionResult> GetBillableSessions()
+    {
+        var sessions = await _db.DiningSessions
+            .AsNoTracking()
+            .Include(s => s.Table)
+            .Include(s => s.Invoices)
+            .Where(s => s.Status != SessionStatus.Closed &&
+                        s.Orders.Any(o => o.Status != OrderStatus.Cancelled))
+            .OrderBy(s => s.StartedAt)
+            .ToListAsync();
+
+        return Ok(sessions.Select(session =>
+        {
+            var invoice = session.Invoices.FirstOrDefault();
+            return new
+            {
+                id = session.Id,
+                tableNumber = session.Table.TableNumber,
+                status = session.Status.ToString(),
+                invoice = invoice is null ? null : new
+                {
+                    invoiceId = invoice.Id,
+                    invoiceNumber = invoice.InvoiceNumber,
+                    invoice.Subtotal,
+                    invoice.TaxTotal,
+                    invoice.DiscountTotal,
+                    invoice.Total,
+                    invoice.Status
+                }
+            };
+        }));
+    }
+
     [HttpPost("invoice")]
     public async Task<IActionResult> CreateInvoice(CreateInvoiceRequest request)
     {

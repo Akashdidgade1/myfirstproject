@@ -97,6 +97,13 @@ Customer requests bill and views digital invoice.
 - **FR-011**: System MUST prevent duplicate payment records for the same order
 - **FR-012**: System MUST preserve order history for completed orders
 
+### QR Session Details
+
+- Staff issue customer ordering tokens only for an occupied table session.
+- Tokens expire after two hours, are stored as hashes, and are revoked on reissue or session closure.
+- The customer client sends the token in the `X-QR-Token` header; the URL fragment is used only to open the ordering page.
+- Menu prices and kitchen station assignments are resolved and validated by the server when the order is created.
+
 ### Key Entities
 
 - **Order**: Unique identifier, restaurant context, customer info, items, status, timestamps, source (CustomerQR, Waiter, Cashier, Manager)

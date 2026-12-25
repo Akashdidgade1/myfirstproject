@@ -99,7 +99,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         {
             entity.HasIndex(e => new { e.RestaurantId, e.TableId, e.Status })
                 .IsUnique()
-                .HasFilter("Status IN ('Reserved', 'Occupied', 'BillingRequested', 'PaymentPending')");
+                .HasFilter($"[Status] IN ({(int)SessionStatus.Reserved}, {(int)SessionStatus.Occupied}, {(int)SessionStatus.BillingRequested}, {(int)SessionStatus.PaymentPending})");
             entity.HasOne(s => s.Table)
                 .WithMany(t => t.DiningSessions)
                 .HasForeignKey(s => s.TableId)
@@ -130,7 +130,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasOne(o => o.Restaurant)
                 .WithMany()
                 .HasForeignKey(o => o.RestaurantId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         // OrderItem configuration
@@ -199,6 +199,14 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.Token).IsUnique();
             entity.HasIndex(e => new { e.TableId, e.Expiry });
+            entity.HasOne(e => e.Table)
+                .WithMany()
+                .HasForeignKey(e => e.TableId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Restaurant)
+                .WithMany()
+                .HasForeignKey(e => e.RestaurantId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

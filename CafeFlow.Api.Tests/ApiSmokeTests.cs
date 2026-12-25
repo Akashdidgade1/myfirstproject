@@ -8,12 +8,16 @@ using Xunit;
 
 namespace CafeFlow.Api.Tests;
 
-public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
+public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
 {
+    private const string TestJwtKey = "CafeFlow-API-tests-only-signing-key-do-not-use-in-production";
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly string? _previousJwtKey;
 
     public ApiSmokeTests(WebApplicationFactory<Program> factory)
     {
+        _previousJwtKey = Environment.GetEnvironmentVariable("Jwt__Key");
+        Environment.SetEnvironmentVariable("Jwt__Key", TestJwtKey);
         _factory = factory.WithWebHostBuilder(builder =>
             builder.ConfigureAppConfiguration((_, configuration) =>
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -21,6 +25,8 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>
                     ["UseInMemoryDatabase"] = "true"
                 })));
     }
+
+    public void Dispose() => Environment.SetEnvironmentVariable("Jwt__Key", _previousJwtKey);
 
     [Fact]
     public async Task Login_WithValidDemoCredentials_Succeeds()

@@ -58,6 +58,40 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
     }
 
     [Fact]
+    public async Task DemoSeed_AddsIndianMenuItemsWithoutReplacingExistingItems()
+    {
+        using var client = _factory.CreateClient();
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "owner@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var login = await loginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", login.GetProperty("token").GetString());
+
+        var restaurants = await client.GetFromJsonAsync<JsonElement>("/api/restaurants");
+        var restaurantId = restaurants.EnumerateArray().Single().GetProperty("id").GetGuid();
+        var menu = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/restaurants/{restaurantId}/menu");
+        var categories = menu.GetProperty("categories").EnumerateArray().ToArray();
+        var indianCategory = categories.Single(category =>
+            category.GetProperty("name").GetString() == "Indian Favorites");
+        var indianItems = indianCategory.GetProperty("items").EnumerateArray().ToArray();
+        var indianNames = indianItems.Select(item => item.GetProperty("name").GetString()).ToArray();
+
+        Assert.Equal(6, indianItems.Length);
+        Assert.Contains("Masala Chai", indianNames);
+        Assert.Contains("Butter Chicken", indianNames);
+        Assert.Contains("Cappuccino", categories.SelectMany(category =>
+            category.GetProperty("items").EnumerateArray())
+            .Select(item => item.GetProperty("name").GetString()));
+        Assert.Contains("Club Sandwich", categories.SelectMany(category =>
+            category.GetProperty("items").EnumerateArray())
+            .Select(item => item.GetProperty("name").GetString()));
+    }
+
+    [Fact]
     public async Task ProtectedEndpoint_WithoutToken_ReturnsUnauthorized()
     {
         using var client = _factory.CreateClient();

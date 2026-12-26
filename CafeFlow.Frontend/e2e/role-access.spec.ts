@@ -22,10 +22,10 @@ test('each seeded staff role can sign in to its workspace', async ({ browser }) 
       if (role.name === 'Owner') {
         await expect(page.locator('.metric-card')).toHaveCount(4);
         await expect(page.locator('.table')).toHaveCount(6);
-        await expect(page.locator('.menu-item')).toHaveCount(2);
+        await expect(page.locator('.menu-item')).toHaveCount(8);
       } else if (role.name === 'Waiter') {
         await expect(page.locator('.table')).toHaveCount(6);
-        await expect(page.locator('.menu-item')).toHaveCount(2);
+        await expect(page.locator('.menu-item')).toHaveCount(8);
         await expect(page.locator('.metrics')).toHaveCount(0);
       } else if (role.name === 'Kitchen') {
         await expect(page.locator('.kitchen-panel')).toBeVisible();

@@ -9,5 +9,5 @@ test('owner can sign in and view seeded restaurant data', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'Floor operations' })).toBeVisible();
   await expect(page.locator('.table')).toHaveCount(6);
-  await expect(page.locator('.menu-item')).toHaveCount(2);
+  await expect(page.locator('.menu-item')).toHaveCount(8);
 });

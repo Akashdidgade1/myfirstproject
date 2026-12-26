@@ -107,31 +107,102 @@ app.Run();
 
 static async Task SeedAsync(ApplicationDbContext db)
 {
-    if (await db.Restaurants.AnyAsync()) return;
-    var restaurant = new Restaurant { Name = "CafeFlow Demo", Address = "1 Main Street", Timezone = "UTC" };
-    db.Restaurants.Add(restaurant);
-    var hasher = new PasswordHasher<User>();
-    var owner = new User { Restaurant = restaurant, Name = "Demo Owner", Email = "owner@cafeflow.local", Role = UserRole.Owner };
-    owner.PasswordHash = hasher.HashPassword(owner, "CafeFlow123!");
-    db.Users.Add(owner);
-    var waiter = new User { Restaurant = restaurant, Name = "Demo Waiter", Email = "waiter@cafeflow.local", Role = UserRole.Waiter };
-    waiter.PasswordHash = hasher.HashPassword(waiter, "CafeFlow123!");
-    db.Users.Add(waiter);
-    var kitchen = new User { Restaurant = restaurant, Name = "Demo Kitchen", Email = "kitchen@cafeflow.local", Role = UserRole.Kitchen };
-    kitchen.PasswordHash = hasher.HashPassword(kitchen, "CafeFlow123!");
-    db.Users.Add(kitchen);
-    var cashier = new User { Restaurant = restaurant, Name = "Demo Cashier", Email = "cashier@cafeflow.local", Role = UserRole.Cashier };
-    cashier.PasswordHash = hasher.HashPassword(cashier, "CafeFlow123!");
-    db.Users.Add(cashier);
-    var station = new KitchenStation { Restaurant = restaurant, Name = "Hot Kitchen", DisplayName = "Hot Kitchen" };
-    db.KitchenStations.Add(station);
-    var category = new MenuCategory { Restaurant = restaurant, Name = "Coffee", SortOrder = 1 };
-    db.MenuCategories.Add(category);
-    for (var number = 1; number <= 6; number++)
-        db.Tables.Add(new Table { Restaurant = restaurant, TableNumber = number, Capacity = number % 2 == 0 ? 4 : 2, Location = "Main Hall" });
-    await db.SaveChangesAsync();
-    db.MenuItems.Add(new MenuItem { RestaurantId = restaurant.Id, CategoryId = category.Id, StationId = station.Id, Name = "Cappuccino", Description = "Espresso with steamed milk", Price = 4.50m, PreparationTime = 5 });
-    db.MenuItems.Add(new MenuItem { RestaurantId = restaurant.Id, CategoryId = category.Id, StationId = station.Id, Name = "Club Sandwich", Description = "Toasted sandwich", Price = 8.50m, PreparationTime = 10 });
+    var restaurant = await db.Restaurants.FirstOrDefaultAsync(r => r.Name == "CafeFlow Demo");
+    if (restaurant is null)
+    {
+        if (await db.Restaurants.AnyAsync()) return;
+
+        restaurant = new Restaurant { Name = "CafeFlow Demo", Address = "1 Main Street", Timezone = "UTC" };
+        db.Restaurants.Add(restaurant);
+        var hasher = new PasswordHasher<User>();
+        var owner = new User { Restaurant = restaurant, Name = "Demo Owner", Email = "owner@cafeflow.local", Role = UserRole.Owner };
+        owner.PasswordHash = hasher.HashPassword(owner, "CafeFlow123!");
+        db.Users.Add(owner);
+        var waiter = new User { Restaurant = restaurant, Name = "Demo Waiter", Email = "waiter@cafeflow.local", Role = UserRole.Waiter };
+        waiter.PasswordHash = hasher.HashPassword(waiter, "CafeFlow123!");
+        db.Users.Add(waiter);
+        var kitchen = new User { Restaurant = restaurant, Name = "Demo Kitchen", Email = "kitchen@cafeflow.local", Role = UserRole.Kitchen };
+        kitchen.PasswordHash = hasher.HashPassword(kitchen, "CafeFlow123!");
+        db.Users.Add(kitchen);
+        var cashier = new User { Restaurant = restaurant, Name = "Demo Cashier", Email = "cashier@cafeflow.local", Role = UserRole.Cashier };
+        cashier.PasswordHash = hasher.HashPassword(cashier, "CafeFlow123!");
+        db.Users.Add(cashier);
+        var station = new KitchenStation { Restaurant = restaurant, Name = "Hot Kitchen", DisplayName = "Hot Kitchen" };
+        db.KitchenStations.Add(station);
+        var category = new MenuCategory { Restaurant = restaurant, Name = "Coffee", SortOrder = 1 };
+        db.MenuCategories.Add(category);
+        for (var number = 1; number <= 6; number++)
+            db.Tables.Add(new Table { Restaurant = restaurant, TableNumber = number, Capacity = number % 2 == 0 ? 4 : 2, Location = "Main Hall" });
+        await db.SaveChangesAsync();
+        db.MenuItems.Add(new MenuItem { RestaurantId = restaurant.Id, CategoryId = category.Id, StationId = station.Id, Name = "Cappuccino", Description = "Espresso with steamed milk", Price = 4.50m, PreparationTime = 5 });
+        db.MenuItems.Add(new MenuItem { RestaurantId = restaurant.Id, CategoryId = category.Id, StationId = station.Id, Name = "Club Sandwich", Description = "Toasted sandwich", Price = 8.50m, PreparationTime = 10 });
+        await db.SaveChangesAsync();
+    }
+
+    await SeedIndianMenuAsync(db, restaurant);
+}
+
+static async Task SeedIndianMenuAsync(ApplicationDbContext db, Restaurant restaurant)
+{
+    var station = await db.KitchenStations
+        .Where(s => s.RestaurantId == restaurant.Id && s.IsActive)
+        .OrderBy(s => s.SortOrder)
+        .FirstOrDefaultAsync();
+    if (station is null)
+    {
+        station = new KitchenStation
+        {
+            RestaurantId = restaurant.Id,
+            Name = "Indian Kitchen",
+            DisplayName = "Indian Kitchen"
+        };
+        db.KitchenStations.Add(station);
+        await db.SaveChangesAsync();
+    }
+
+    var category = await db.MenuCategories
+        .FirstOrDefaultAsync(c => c.RestaurantId == restaurant.Id && c.Name == "Indian Favorites");
+    if (category is null)
+    {
+        category = new MenuCategory
+        {
+            RestaurantId = restaurant.Id,
+            Name = "Indian Favorites",
+            Description = "Popular Indian snacks, mains, breads, and tea",
+            SortOrder = 2
+        };
+        db.MenuCategories.Add(category);
+        await db.SaveChangesAsync();
+    }
+
+    var menuItems = new[]
+    {
+        (Name: "Masala Chai", Description: "Indian black tea simmered with milk and warming spices.", Price: 2.50m, PreparationTime: 5),
+        (Name: "Vegetable Samosa (2 pcs)", Description: "Crisp pastry filled with spiced potato and peas.", Price: 4.00m, PreparationTime: 8),
+        (Name: "Paneer Tikka", Description: "Yogurt-marinated paneer and peppers, grilled with spices.", Price: 9.50m, PreparationTime: 15),
+        (Name: "Vegetable Biryani", Description: "Fragrant basmati rice layered with vegetables and biryani spices.", Price: 11.00m, PreparationTime: 18),
+        (Name: "Butter Chicken", Description: "Tandoori chicken in a creamy tomato and butter sauce.", Price: 14.00m, PreparationTime: 20),
+        (Name: "Garlic Naan", Description: "Soft tandoor-baked flatbread finished with garlic.", Price: 3.00m, PreparationTime: 7)
+    };
+
+    foreach (var item in menuItems)
+    {
+        if (await db.MenuItems.AnyAsync(existing =>
+                existing.RestaurantId == restaurant.Id && existing.Name == item.Name))
+            continue;
+
+        db.MenuItems.Add(new MenuItem
+        {
+            RestaurantId = restaurant.Id,
+            CategoryId = category.Id,
+            StationId = station.Id,
+            Name = item.Name,
+            Description = item.Description,
+            Price = item.Price,
+            PreparationTime = item.PreparationTime
+        });
+    }
+
     await db.SaveChangesAsync();
 }
 

@@ -31,6 +31,7 @@ The current Playwright workflow creates a paid session in the persistent develop
 - Demo staff accounts use the local seed credentials documented in the development configuration; do not use them in a deployed environment.
 - Configure `ConnectionStrings:DefaultConnection` and `Jwt:Key` in the Git-ignored `CafeFlow.Api/appsettings.Development.json` or via `ConnectionStrings__DefaultConnection` and `Jwt__Key` environment variables before starting the API. Use a strong, unique JWT key of at least 32 bytes. Never commit real credentials.
 - API integration tests supply a test-only signing key and use the in-memory database; they do not require local database credentials.
+- Demo seed data retains the coffee and sandwich items and adds six Indian favorites. Seeded prices follow the application's existing USD display.
 
 ## Verification Principle
 

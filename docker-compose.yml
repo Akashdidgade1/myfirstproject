@@ -1,22 +1,29 @@
-version: '3.8'
-
 services:
   mssql:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: cafeflow-mssql
     environment:
-      - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=CafeFlow123!
-      - -e MSSQL_PID=Developer
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-CafeFlow123!}"
+      MSSQL_PID: "Developer"
     ports:
       - "1433:1433"
     volumes:
       - mssql-data:/var/opt/mssql
     healthcheck:
-      test: ["CMD", "/opt/mssql-tools/bin/sqlcmd", "-S", "localhost", "-U", "sa", "-P", "CafeFlow123!", "-Q", "SELECT 1"]
+      test:
+        - CMD-SHELL
+        - >
+          if [ -x /opt/mssql-tools18/bin/sqlcmd ]; then
+            /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1";
+          else
+            /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1";
+          fi
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 30s
+    restart: unless-stopped
 
   cafeflow-api:
     build:
@@ -24,34 +31,32 @@ services:
       dockerfile: CafeFlow.Api/Dockerfile
     container_name: cafeflow-api
     ports:
-      - "8080:80"
-      - "443:443"
+      - "8080:8080"
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - UseInMemoryDatabase=false
-      - ConnectionStrings__DefaultConnection=Server=mssql,1433;Database=CafeFlowDb;User Id=sa;Password=CafeFlow123!;TrustServerCertificate=True;
-      - Jwt__Key=YourSuperSecretKeyForJwtTokenGenerationThatShouldBeAtLeast32CharactersLong
-      - Jwt__Issuer=CafeFlowApi
-      - Jwt__Audience=CafeFlowClients
+      ASPNETCORE_ENVIRONMENT: "Development"
+      ASPNETCORE_HTTP_PORTS: "8080"
+      UseInMemoryDatabase: "false"
+      ConnectionStrings__DefaultConnection: "Server=mssql,1433;Database=CafeFlowDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:-CafeFlow123!};TrustServerCertificate=True;"
+      Jwt__Key: "${JWT_KEY:-YourSuperSecretKeyForJwtTokenGenerationThatShouldBeAtLeast32CharactersLong}"
+      Jwt__Issuer: "CafeFlowApi"
+      Jwt__Audience: "CafeFlowClients"
     depends_on:
       mssql:
         condition: service_healthy
-    volumes:
-      - ./CafeFlow.Api:/app
     restart: unless-stopped
 
   cafeflow-frontend:
     image: node:20-alpine
     container_name: cafeflow-frontend
     working_dir: /app
-    command: sh -c "npm install && npm start"
+    command: sh -c "npm install && npm start -- --host 0.0.0.0 --poll 2000"
     ports:
       - "4200:4200"
     volumes:
       - ./CafeFlow.Frontend:/app
       - /app/node_modules
     environment:
-      - CHOKIDAR_USEPOLLING=true
+      CHOKIDAR_USEPOLLING: "true"
     depends_on:
       - cafeflow-api
     restart: unless-stopped

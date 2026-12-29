@@ -40,6 +40,9 @@ services:
       Jwt__Key: "${JWT_KEY:-YourSuperSecretKeyForJwtTokenGenerationThatShouldBeAtLeast32CharactersLong}"
       Jwt__Issuer: "CafeFlowApi"
       Jwt__Audience: "CafeFlowClients"
+      AllowedOrigins__Frontend: "${ALLOWED_ORIGINS_FRONTEND-http://localhost:4200}"
+      AllowedOrigins__QrOrdering: "${ALLOWED_ORIGINS_QR-http://localhost:4200}"
+      AllowedOrigins__LocalLoopback: "${ALLOWED_ORIGINS_LOCAL-http://127.0.0.1:4200}"
     depends_on:
       mssql:
         condition: service_healthy

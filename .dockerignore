@@ -1,0 +1,33 @@
+.git
+.gitignore
+.vs
+.vscode
+.idea
+**/.DS_Store
+**/Thumbs.db
+
+# Secrets and local configuration
+.env
+.env.*
+*.local.json
+CafeFlow.Api/appsettings.Development.json
+
+# Build and test outputs
+**/bin
+**/obj
+**/TestResults
+**/coverage
+**/node_modules
+**/dist
+**/.angular
+
+# Directories not needed to build CafeFlow.Api
+CafeFlow.Frontend
+CafeFlow.Api.Tests
+CafeFlow.Backend
+CafeFlow.Specs
+spec-kit
+
+# Documentation and Compose files
+*.md
+docker-compose*.yml

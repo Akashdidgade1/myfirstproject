@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using CafeFlow.Database;
+using CafeFlow.Database.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CafeFlow.Api.Tests;
@@ -22,7 +25,8 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
             builder.ConfigureAppConfiguration((_, configuration) =>
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["UseInMemoryDatabase"] = "true"
+                    ["UseInMemoryDatabase"] = "true",
+                    ["InMemoryDatabaseName"] = $"CafeFlowTests-{Guid.NewGuid():N}"
                 })));
     }
 
@@ -204,6 +208,168 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         });
         Assert.Equal(HttpStatusCode.Forbidden, waiterGet.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, waiterUpdate.StatusCode);
+    }
+
+    [Fact]
+    public async Task SessionAndOrderCreation_EnforceRestaurantAndWaiterScope()
+    {
+        using var client = _factory.CreateClient();
+        var ownerLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "owner@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var ownerLogin = await ownerLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var ownerToken = ownerLogin.GetProperty("token").GetString();
+        var ownerId = ownerLogin.GetProperty("user").GetProperty("id").GetGuid();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+
+        var restaurants = await client.GetFromJsonAsync<JsonElement>("/api/restaurants");
+        var restaurantId = restaurants.EnumerateArray().Single().GetProperty("id").GetGuid();
+        var tables = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/tables");
+        var tableId = tables.EnumerateArray().First().GetProperty("id").GetGuid();
+        var waiters = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/waiters");
+        var waiterId = waiters.EnumerateArray()
+            .First(user => user.GetProperty("role").GetString() == "Waiter")
+            .GetProperty("id").GetGuid();
+        var menu = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/menu");
+        var localMenuItemId = menu.GetProperty("categories").EnumerateArray()
+            .SelectMany(category => category.GetProperty("items").EnumerateArray())
+            .First().GetProperty("id").GetGuid();
+
+        Guid foreignTableId;
+        Guid foreignWaiterId;
+        Guid foreignMenuItemId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var foreignRestaurant = new Restaurant
+            {
+                Name = $"Cross-scope test {Guid.NewGuid():N}",
+                Address = "Test address",
+                Timezone = "UTC"
+            };
+            var foreignTable = new Table
+            {
+                Restaurant = foreignRestaurant,
+                TableNumber = 1,
+                Capacity = 2,
+                Location = "Test"
+            };
+            var foreignWaiter = new User
+            {
+                Restaurant = foreignRestaurant,
+                Name = "Cross-scope Waiter",
+                Email = $"cross-scope-{Guid.NewGuid():N}@cafeflow.test",
+                PasswordHash = "not-used",
+                Role = UserRole.Waiter
+            };
+            var foreignStation = new KitchenStation
+            {
+                Restaurant = foreignRestaurant,
+                Name = "Test Kitchen",
+                DisplayName = "Test Kitchen"
+            };
+            var foreignCategory = new MenuCategory
+            {
+                Restaurant = foreignRestaurant,
+                Name = "Test Menu"
+            };
+            db.AddRange(foreignRestaurant, foreignTable, foreignWaiter, foreignStation, foreignCategory);
+            await db.SaveChangesAsync();
+
+            var foreignMenuItem = new MenuItem
+            {
+                RestaurantId = foreignRestaurant.Id,
+                CategoryId = foreignCategory.Id,
+                StationId = foreignStation.Id,
+                Name = "Cross-scope Test Item",
+                Price = 1.00m
+            };
+            db.MenuItems.Add(foreignMenuItem);
+            await db.SaveChangesAsync();
+
+            foreignTableId = foreignTable.Id;
+            foreignWaiterId = foreignWaiter.Id;
+            foreignMenuItemId = foreignMenuItem.Id;
+        }
+
+        var waiterLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "waiter@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var waiterLogin = await waiterLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", waiterLogin.GetProperty("token").GetString());
+
+        var assignOtherWaiter = await client.PostAsJsonAsync("/api/sessions", new
+        {
+            tableId,
+            waiterId = ownerId
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, assignOtherWaiter.StatusCode);
+
+        var openForeignRestaurantTable = await client.PostAsJsonAsync("/api/sessions", new
+        {
+            tableId = foreignTableId,
+            waiterId = foreignWaiterId
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, openForeignRestaurantTable.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        var mismatchedWaiter = await client.PostAsJsonAsync("/api/sessions", new
+        {
+            tableId,
+            waiterId = foreignWaiterId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, mismatchedWaiter.StatusCode);
+
+        var openSessionResponse = await client.PostAsJsonAsync("/api/sessions", new
+        {
+            tableId = foreignTableId,
+            waiterId = foreignWaiterId
+        });
+        Assert.Equal(HttpStatusCode.OK, openSessionResponse.StatusCode);
+        var foreignSession = await openSessionResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var foreignSessionId = foreignSession.GetProperty("id").GetGuid();
+
+        var duplicateSessionResponse = await client.PostAsJsonAsync("/api/sessions", new
+        {
+            tableId = foreignTableId,
+            waiterId = foreignWaiterId
+        });
+        Assert.Equal(HttpStatusCode.Conflict, duplicateSessionResponse.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", waiterLogin.GetProperty("token").GetString());
+        var orderOnForeignSession = await client.PostAsJsonAsync("/api/orders", new
+        {
+            sessionId = foreignSessionId,
+            source = "Waiter",
+            items = new[] { new { menuItemId = foreignMenuItemId, quantity = 1 } },
+            specialInstructions = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, orderOnForeignSession.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        var crossRestaurantMenuItem = await client.PostAsJsonAsync("/api/orders", new
+        {
+            sessionId = foreignSessionId,
+            source = "Waiter",
+            items = new[] { new { menuItemId = localMenuItemId, quantity = 1 } },
+            specialInstructions = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.NotFound, crossRestaurantMenuItem.StatusCode);
+
+        var matchingRestaurantMenuItem = await client.PostAsJsonAsync("/api/orders", new
+        {
+            sessionId = foreignSessionId,
+            source = "Waiter",
+            items = new[] { new { menuItemId = foreignMenuItemId, quantity = 1 } },
+            specialInstructions = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, matchingRestaurantMenuItem.StatusCode);
     }
 
     [Fact]

@@ -30,10 +30,16 @@ public sealed class OrdersController : ControllerBase
             .FirstOrDefaultAsync(s => s.Id == request.SessionId);
         if (session is null || session.Status != SessionStatus.Occupied)
             return UnprocessableEntity(Error("BUSINESS_001", "Dining session is not active"));
+        if (!CanAccessRestaurant(session.RestaurantId))
+            return Forbid();
+        if (session.Table.RestaurantId != session.RestaurantId)
+            return UnprocessableEntity(Error("BUSINESS_001", "Dining session table does not belong to its restaurant"));
         if (request.Items.Count == 0)
             return BadRequest(Error("VALIDATION_001", "Order must contain at least one item"));
 
         var creatorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        if (User.IsInRole("Waiter") && session.WaiterId != creatorId)
+            return Forbid();
         var order = new Order
         {
             OrderNumber = $"ORD-{DateTime.UtcNow:yyyyMMdd}-{Interlocked.Increment(ref CafeFlowSequences.Order):D4}",
@@ -47,7 +53,15 @@ public sealed class OrdersController : ControllerBase
         foreach (var itemRequest in request.Items)
         {
             var menuItem = await _db.MenuItems.Include(m => m.Station)
-                .FirstOrDefaultAsync(m => m.Id == itemRequest.MenuItemId);
+                .Include(m => m.Category)
+                .FirstOrDefaultAsync(m =>
+                    m.Id == itemRequest.MenuItemId &&
+                    m.RestaurantId == session.RestaurantId &&
+                    m.Category.RestaurantId == session.RestaurantId &&
+                    m.Category.IsActive &&
+                    m.Station.RestaurantId == session.RestaurantId &&
+                    m.Station.IsActive &&
+                    m.IsAvailable);
             if (menuItem is null || !menuItem.IsAvailable)
                 return NotFound(Error("NOT_FOUND_001", "Menu item unavailable"));
             if (itemRequest.Quantity < 1)
@@ -145,4 +159,11 @@ public sealed class OrdersController : ControllerBase
 
     private static object Error(string code, string message) =>
         new { error = new { code, message } };
+
+    private bool CanAccessRestaurant(Guid restaurantId)
+    {
+        if (User.IsInRole("Owner")) return true;
+        return Guid.TryParse(User.FindFirstValue("restaurantId"), out var userRestaurantId) &&
+               userRestaurantId == restaurantId;
+    }
 }

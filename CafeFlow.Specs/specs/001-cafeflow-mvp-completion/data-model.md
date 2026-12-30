@@ -27,4 +27,4 @@ Anonymous QR orders retain `OrderSource.CustomerQR`; `CreatedById` is set to the
 
 ## Schema and Migration Note
 
-The current application has no EF migration history and initializes the database with `EnsureCreated`. Do not assume edits to EF mappings modify an existing `CafeFlowDb`; establish and apply an explicit migration strategy before deploying schema/index changes.
+Fresh SQL Server databases must be initialized with the checked-in EF migrations; API startup does not apply migrations. Existing databases initialized with `EnsureCreated` have no EF migration history. Do not run `dotnet ef database update` against those databases until a backup, schema comparison, and DBA-reviewed migration-history adoption have been completed.

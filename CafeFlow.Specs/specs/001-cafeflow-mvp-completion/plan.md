@@ -20,7 +20,7 @@ Complete the CafeFlow session-centric ordering, kitchen, billing, and reporting 
 
 ## Constitution Check
 
-No project constitution was found in the CafeFlow workspace. Apply the repository task constraints: surgical changes, server-side validation, focused tests, and no destructive database resets. Existing SQL Server setup uses `EnsureCreated`; schema changes therefore require an explicit deployment/schema strategy rather than assuming an EF migration is applied.
+No project constitution was found in the CafeFlow workspace. Apply the repository task constraints: surgical changes, server-side validation, focused tests, and no destructive database resets. SQL Server schema changes require an explicit deployment/schema strategy; API startup does not apply migrations.
 
 ## Current-State Findings
 
@@ -32,7 +32,7 @@ No project constitution was found in the CafeFlow workspace. Apply the repositor
 - `GET /api/orders/{id}` now returns an explicit response projection; an integration regression assertion covers order item details.
 - The QR-to-paid-session Playwright scenario is added but has not been run against the currently running local servers.
 - Restaurant scoping, refund processing/audit, broader state-transition enforcement, and complete dashboard/report coverage need implementation or explicit verification.
-- There are no EF migration files; startup uses `EnsureCreated`, which does not update an already-created SQL Server schema.
+- EF migrations preserve the original `InitialCreate` and add a forward migration for the remaining current model; startup initializes only the in-memory provider and does not migrate SQL Server automatically.
 
 ## Project Structure
 

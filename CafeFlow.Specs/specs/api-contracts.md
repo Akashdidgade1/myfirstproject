@@ -266,6 +266,8 @@ Get specific menu item details.
 #### POST /api/sessions
 Create a new dining session.
 
+The selected table and assigned waiter must belong to the same restaurant. Owners may create sessions across restaurants; managers are restricted to their restaurant; waiters may open sessions only at their restaurant and only assign themselves.
+
 **Request Body:**
 ```json
 {
@@ -315,6 +317,8 @@ Close a dining session.
 
 #### POST /api/orders
 Create a new order.
+
+The session must be active and belong to the caller's restaurant unless the caller is an owner. Waiters may create orders only for sessions assigned to them. Each requested menu item, active category, and active kitchen station must belong to the session's restaurant; cross-restaurant or unavailable items are rejected.
 
 **Request Body:**
 ```json

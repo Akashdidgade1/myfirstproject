@@ -19,8 +19,8 @@
 
 ### Preserve SQL data and defer schema upgrades to an explicit migration path
 
-- **Decision**: Do not drop or recreate the local database. Current startup calls `EnsureCreated`, and the repository has no migration baseline.
-- **Rationale**: `EnsureCreated` will not evolve an existing database. Any model/index change must have a deliberate deployment migration or documented operator step before it can be relied on in an existing SQL Server installation.
+- **Decision**: Keep SQL Server migrations as explicit operator actions, preserve the original `InitialCreate` migration, and use `AddRemainingSchema` to cover the rest of the current EF model. Keep `EnsureCreated` only for the in-memory test provider.
+- **Rationale**: `EnsureCreated` will not evolve an existing database and creates no migration history. Fresh SQL Server databases must be initialized with `dotnet ef database update`; databases previously initialized through `EnsureCreated` require backup, schema comparison, and DBA-reviewed migration-history adoption before later migrations can be applied.
 
 ### Use one-time table tokens for QR ordering
 

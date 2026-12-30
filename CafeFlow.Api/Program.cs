@@ -118,7 +118,11 @@ app.MapHub<NotificationHub>("/notificationHub");
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await db.Database.EnsureCreatedAsync();
+    if (db.Database.IsInMemory())
+    {
+        await db.Database.EnsureCreatedAsync();
+    }
+
     await SeedAsync(db);
 }
 

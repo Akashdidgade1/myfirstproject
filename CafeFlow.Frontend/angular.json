@@ -15,15 +15,12 @@
         "build": {
           "builder": "@angular-devkit/build-angular:browser",
           "options": {
-            "outputPath": "dist/carefow-frontend",
+            "outputPath": "dist/cafeflow-frontend",
             "index": "src/index.html",
             "main": "src/main.ts",
             "polyfills": "src/polyfills.ts",
             "tsConfig": "tsconfig.json",
-            "assets": [
-              "src/favicon.ico",
-              "src/assets"
-            ],
+            "assets": [],
             "styles": [
               "src/styles.scss"
             ],
@@ -41,14 +38,6 @@
                 "src/styles.scss"
               ],
               "outputHashing": "all",
-              "index": {
-                "eventTriggers": [
-                  {
-                    "start": "<!-- runtime-dynamic-start -->",
-                    "end": "<!-- runtime-dynamic-end -->"
-                  }
-                ]
-              },
               "namedChunks": false,
               "extractLicenses": true,
               "sourceMap": false,
@@ -88,10 +77,7 @@
             "polyfills": "src/polyfills.ts",
             "tsConfig": "src/tsconfig.spec.json",
             "karmaConfig": "src/karma.conf.ts",
-            "assets": [
-              "src/favicon.ico",
-              "src/assets"
-            ],
+            "assets": [],
             "styles": [
               "src/styles.scss"
             ],

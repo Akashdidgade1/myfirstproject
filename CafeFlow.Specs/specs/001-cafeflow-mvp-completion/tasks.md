@@ -25,8 +25,8 @@
 
 **Goal**: Waiters manage assigned tables and order lifecycle consistently with QR ordering.
 
-- [ ] T009 [US2] Enforce restaurant/table/waiter scope on session creation in `CafeFlow.Api/Controllers/SessionsController.cs`.
-- [ ] T010 [US2] Enforce session, menu item, and station restaurant consistency when creating orders in `CafeFlow.Api/Controllers/OrdersController.cs`.
+- [x] T009 [US2] Enforce restaurant/table/waiter scope on session creation in `CafeFlow.Api/Controllers/SessionsController.cs`.
+- [x] T010 [US2] Enforce session, menu item, and station restaurant consistency when creating orders in `CafeFlow.Api/Controllers/OrdersController.cs`.
 - [ ] T011 [US2] Add order-item served/status transitions and audit data in the API/domain model.
 - [ ] T012 [US2] Add API tests for cross-restaurant rejection, invalid transitions, and duplicate active sessions in `CafeFlow.Api.Tests/`.
 - [ ] T013 [US2] Verify waiter floor/table assignment and serve/bill flow in `CafeFlow.Frontend/e2e/`.
@@ -46,7 +46,7 @@
 
 **Purpose**: Close cross-cutting acceptance criteria without risking existing SQL data.
 
-- [ ] T020 Document and implement a supported EF Core migration baseline before changing production schema/indexes.
+- [x] T020 Preserve the historical EF migration, add a current-model migration baseline, and document safe SQL Server migration steps.
 - [ ] T021 Reconcile all requirements FR-001–FR-020 and success criteria SC-001–SC-010 against automated test evidence in `CafeFlow.Specs/specs/001-cafeflow-mvp-completion/`.
 - [ ] T022 Update `CafeFlow.Specs/specs/README.md` with final delivered scope and remaining known limitations.
 - [x] T023 [US3] Add and run one Playwright UI test covering Owner, Waiter, Kitchen, and Cashier demo workspaces in `CafeFlow.Frontend/e2e/role-access.spec.ts`.

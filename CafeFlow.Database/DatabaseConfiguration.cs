@@ -15,7 +15,7 @@ public static class DatabaseConfiguration
         {
             if (string.Equals(configuration["UseInMemoryDatabase"], "true", StringComparison.OrdinalIgnoreCase))
             {
-                options.UseInMemoryDatabase("CafeFlow");
+                options.UseInMemoryDatabase(configuration["InMemoryDatabaseName"] ?? "CafeFlow");
                 return;
             }
             var connectionString = configuration.GetConnectionString("DefaultConnection");

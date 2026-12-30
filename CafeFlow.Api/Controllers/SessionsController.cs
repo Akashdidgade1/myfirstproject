@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CafeFlow.Database;
 using CafeFlow.Database.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -29,6 +30,15 @@ public sealed class SessionsController : ControllerBase
         var waiter = await _db.Users.FindAsync(request.WaiterId);
         if (table is null || waiter is null)
             return NotFound(Error("NOT_FOUND_001", "Table or waiter not found"));
+        if (!CanAccessRestaurant(table.RestaurantId))
+            return Forbid();
+        if (!waiter.IsActive ||
+            waiter.RestaurantId != table.RestaurantId ||
+            waiter.Role is not (UserRole.Owner or UserRole.Waiter))
+            return BadRequest(Error("VALIDATION_001", "Waiter must be an active staff member of the table's restaurant"));
+        if (User.IsInRole("Waiter") &&
+            !string.Equals(User.FindFirstValue(ClaimTypes.NameIdentifier), waiter.Id.ToString(), StringComparison.OrdinalIgnoreCase))
+            return Forbid();
         if (await _db.DiningSessions.AnyAsync(s => s.TableId == table.Id && s.Status != SessionStatus.Closed))
             return Conflict(Error("CONFLICT_001", "Table already has an active session"));
 
@@ -92,4 +102,11 @@ public sealed class SessionsController : ControllerBase
 
     private static object Error(string code, string message) =>
         new { error = new { code, message } };
+
+    private bool CanAccessRestaurant(Guid restaurantId)
+    {
+        if (User.IsInRole("Owner")) return true;
+        return Guid.TryParse(User.FindFirstValue("restaurantId"), out var userRestaurantId) &&
+               userRestaurantId == restaurantId;
+    }
 }

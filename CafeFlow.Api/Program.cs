@@ -77,13 +77,32 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("ManagerOrOwner", policy => policy.RequireRole("Owner", "Manager"));
     options.AddPolicy("Operations", policy => policy.RequireRole("Owner", "Manager", "Waiter", "Kitchen", "Cashier"));
 });
+var allowedOrigins = builder.Configuration
+    .GetSection("AllowedOrigins")
+    .GetChildren()
+    .Select(section => section.Value)
+    .Where(value => !string.IsNullOrWhiteSpace(value))
+    .SelectMany(value => value!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    .Select(origin => origin.TrimEnd('/'))
+    .Where(origin => !string.IsNullOrWhiteSpace(origin))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
+if (allowedOrigins.Contains("*"))
+    throw new InvalidOperationException("Wildcard origin '*' cannot be used with AllowCredentials. Configure explicit origins under AllowedOrigins.");
+
 builder.Services.AddCors(options =>
 {
-    options.AddDefaultPolicy(policy => policy
-        .WithOrigins("http://localhost:4200", "http://127.0.0.1:4200")
-        .AllowAnyHeader()
-        .AllowAnyMethod()
-        .AllowCredentials());
+    options.AddDefaultPolicy(policy =>
+    {
+        if (allowedOrigins.Length == 0)
+            return;
+
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
 });
 
 var app = builder.Build();

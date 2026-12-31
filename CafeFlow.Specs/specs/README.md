@@ -3,7 +3,7 @@
 **Version**: 1.0.0
 **Status**: In Progress
 **Created**: 2026-12-24
-**Last Updated**: 2026-12-26
+**Last Updated**: 2026-12-31
 
 ## Overview
 
@@ -123,10 +123,10 @@ The test scenarios specification includes:
 
 ## Current Delivery Status
 
-- QR customer ordering now supports staff-issued two-hour table links, QR menu display, server-priced order submission, status refresh, and bill requests; tokens are revoked when the session closes.
-- API integration tests (6 passed), the Angular build, and one Playwright role-matrix test for Owner, Waiter, Kitchen, and Cashier pass. The QR-to-paid-session Playwright scenario is written but remains unverified against the currently running API.
-- Refunds, complete tenant scoping, durable order idempotency, audit trails, and several reporting/dashboard requirements remain unimplemented or unverified.
-- See the feature `plan.md` and `tasks.md` for the implementation sequence and outstanding acceptance work.
+- QR customer ordering supports staff-issued two-hour table links, menu display, server-priced order submission, status refresh, progress tracking, and bill requests.
+- Kitchen routing, waiter serve transitions, audit history, refund recording, concurrent payment protection, and restaurant-scoped operational queries are implemented.
+- **10 API integration tests pass**. The Angular build passes, the QR-to-paid-session Playwright flow passes, and Playwright passes at 360px and 768px viewport widths.
+- Remaining known limitations include external payment-gateway settlement, durable distributed idempotency, multi-server concurrency coordination, and some dashboard/export/reporting features beyond the implemented daily-sales view.
 
 ## Document References
 

@@ -42,7 +42,7 @@ public sealed class OrdersController : ControllerBase
             return Forbid();
         var order = new Order
         {
-            OrderNumber = $"ORD-{DateTime.UtcNow:yyyyMMdd}-{Interlocked.Increment(ref CafeFlowSequences.Order):D4}",
+            OrderNumber = await CafeFlowSequences.NextOrderNumber(_db),
             RestaurantId = session.RestaurantId,
             SessionId = session.Id,
             CreatedById = creatorId,
@@ -116,8 +116,11 @@ public sealed class OrdersController : ControllerBase
     {
         var order = await _db.Orders.AsNoTracking()
             .Include(o => o.Items)
+                .ThenInclude(item => item.StatusHistory)
+                    .ThenInclude(history => history.ChangedBy)
             .FirstOrDefaultAsync(o => o.Id == id);
         if (order is null) return NotFound();
+        if (!CanAccessRestaurant(order.RestaurantId)) return Forbid();
 
         return Ok(new
         {
@@ -134,12 +137,150 @@ public sealed class OrdersController : ControllerBase
                 unitPrice = item.UnitPrice,
                 totalPrice = item.TotalPrice,
                 specialInstructions = item.SpecialInstructions,
-                status = item.Status.ToString()
+                status = item.Status.ToString(),
+                statusHistory = item.StatusHistory
+                    .OrderBy(history => history.ChangedAt)
+                    .Select(history => new
+                    {
+                        fromStatus = history.FromStatus.ToString(),
+                        toStatus = history.ToStatus.ToString(),
+                        changedAt = history.ChangedAt,
+                        changedById = history.ChangedById,
+                        changedByName = history.ChangedBy.Name
+                    })
             }),
             subtotal = order.Subtotal,
             taxTotal = order.TaxTotal,
             discountTotal = order.DiscountTotal,
-            total = order.Total
+            total = order.Total,
+            cancelledAt = order.CancelledAt,
+            cancelledById = order.CancelledById,
+            cancellationReason = order.CancellationReason
+        });
+    }
+
+    [HttpPost("{id:guid}/cancel")]
+    [Authorize(Roles = "Owner,Manager")]
+    public async Task<IActionResult> Cancel(Guid id, CancelOrderRequest request)
+    {
+        var order = await _db.Orders
+            .Include(candidate => candidate.Session)
+                .ThenInclude(session => session.Invoices)
+            .FirstOrDefaultAsync(candidate => candidate.Id == id);
+        if (order is null) return NotFound();
+        if (!CanAccessRestaurant(order.RestaurantId))
+            return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            return BadRequest(Error("VALIDATION_001", "A cancellation reason is required"));
+        if (order.Status is not (OrderStatus.Draft or OrderStatus.Submitted or OrderStatus.Accepted))
+            return UnprocessableEntity(Error("BUSINESS_003", "Order cannot be cancelled in its current state"));
+        if (order.Session.Invoices.Count != 0)
+            return UnprocessableEntity(Error("BUSINESS_003", "Orders cannot be cancelled after an invoice is generated"));
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
+            return Unauthorized();
+
+        var cancelledAt = DateTime.UtcNow;
+        order.Status = OrderStatus.Cancelled;
+        order.CancelledAt = cancelledAt;
+        order.CancelledById = actorId;
+        order.CancellationReason = request.Reason.Trim();
+        order.UpdatedAt = cancelledAt;
+        await _db.SaveChangesAsync();
+
+        await _hub.Clients.Group($"restaurant:{order.RestaurantId}").SendAsync("OrderCancelled", new
+        {
+            orderId = order.Id,
+            orderNumber = order.OrderNumber,
+            reason = order.CancellationReason,
+            cancelledById = actorId,
+            timestamp = cancelledAt
+        });
+
+        return Ok(new
+        {
+            orderId = order.Id,
+            status = order.Status.ToString(),
+            cancelledAt = order.CancelledAt,
+            cancelledById = order.CancelledById,
+            cancellationReason = order.CancellationReason
+        });
+    }
+
+    [HttpPut("{orderId:guid}/items/{itemId:guid}/serve")]
+    [Authorize(Roles = "Owner,Manager,Waiter")]
+    public async Task<IActionResult> ServeItem(Guid orderId, Guid itemId)
+    {
+        var order = await _db.Orders
+            .Include(o => o.Session)
+                .ThenInclude(session => session.Table)
+            .Include(o => o.Items)
+                .ThenInclude(item => item.StatusHistory)
+                    .ThenInclude(history => history.ChangedBy)
+            .FirstOrDefaultAsync(o => o.Id == orderId);
+        if (order is null) return NotFound();
+        if (!CanAccessRestaurant(order.RestaurantId))
+            return Forbid();
+        if (order.Session.RestaurantId != order.RestaurantId ||
+            order.Session.Table.RestaurantId != order.RestaurantId)
+            return UnprocessableEntity(Error("BUSINESS_001", "Order session is inconsistent with its restaurant"));
+        if (User.IsInRole("Waiter") &&
+            !string.Equals(
+                User.FindFirstValue(ClaimTypes.NameIdentifier),
+                order.Session.WaiterId.ToString(),
+                StringComparison.OrdinalIgnoreCase))
+            return Forbid();
+        if (order.Status is not (OrderStatus.Ready or OrderStatus.Served))
+            return UnprocessableEntity(Error("BUSINESS_005", "Only kitchen-ready orders can be served"));
+
+        var item = order.Items.FirstOrDefault(candidate => candidate.Id == itemId);
+        if (item is null) return NotFound();
+        if (item.Status != KitchenItemStatus.Ready)
+            return UnprocessableEntity(Error("BUSINESS_005", "Only ready items can be served"));
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
+            return Unauthorized();
+
+        var changedAt = DateTime.UtcNow;
+        item.Status = KitchenItemStatus.Served;
+        item.UpdatedAt = changedAt;
+        var statusHistory = new OrderItemStatusHistory
+        {
+            OrderItemId = item.Id,
+            FromStatus = KitchenItemStatus.Ready,
+            ToStatus = KitchenItemStatus.Served,
+            ChangedById = actorId,
+            ChangedAt = changedAt
+        };
+        item.StatusHistory.Add(statusHistory);
+        _db.OrderItemStatusHistories.Add(statusHistory);
+        if (order.Items.All(orderItem => orderItem.Status == KitchenItemStatus.Served))
+            order.Status = OrderStatus.Served;
+        order.UpdatedAt = changedAt;
+        await _db.SaveChangesAsync();
+
+        await _hub.Clients.All.SendAsync("ItemServed", new
+        {
+            orderId = order.Id,
+            itemId = item.Id,
+            orderStatus = order.Status.ToString(),
+            changedById = actorId,
+            timestamp = changedAt
+        });
+
+        return Ok(new
+        {
+            orderId = order.Id,
+            itemId = item.Id,
+            status = item.Status.ToString(),
+            orderStatus = order.Status.ToString(),
+            statusHistory = item.StatusHistory
+                .OrderBy(history => history.ChangedAt)
+                .Select(history => new
+                {
+                    fromStatus = history.FromStatus.ToString(),
+                    toStatus = history.ToStatus.ToString(),
+                    changedAt = history.ChangedAt,
+                    changedById = history.ChangedById
+                })
         });
     }
 
@@ -147,8 +288,22 @@ public sealed class OrdersController : ControllerBase
     [Authorize(Roles = "Owner,Manager,Waiter,Cashier,CustomerQR")]
     public async Task<IActionResult> Submit(Guid id)
     {
-        var order = await _db.Orders.FindAsync(id);
+        var order = await _db.Orders
+            .Include(candidate => candidate.Items)
+                .ThenInclude(item => item.Station)
+            .Include(candidate => candidate.Items)
+                .ThenInclude(item => item.MenuItem)
+            .FirstOrDefaultAsync(candidate => candidate.Id == id);
         if (order is null) return NotFound();
+        if (!CanAccessRestaurant(order.RestaurantId))
+            return Forbid();
+        if (order.Items.Count == 0)
+            return UnprocessableEntity(Error("BUSINESS_001", "Order must contain at least one item"));
+        if (order.Items.Any(item =>
+            item.Station.RestaurantId != order.RestaurantId ||
+            item.MenuItem.RestaurantId != order.RestaurantId ||
+            !item.Station.IsActive))
+            return UnprocessableEntity(Error("BUSINESS_001", "Order station routing is inactive or inconsistent"));
         if (order.Status != OrderStatus.Draft)
             return UnprocessableEntity(Error("BUSINESS_005", "Only draft orders can be submitted"));
 

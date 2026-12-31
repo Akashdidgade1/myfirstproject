@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using CafeFlow.Database;
 using CafeFlow.Database.Models;
@@ -243,9 +244,58 @@ public sealed class NotificationHub : Hub
 }
 public static class CafeFlowSequences
 {
-    public static int Order;
-    public static int Invoice;
-    public static int Payment;
+    private static readonly SemaphoreSlim OrderLock = new(1, 1);
+    private static readonly SemaphoreSlim InvoiceLock = new(1, 1);
+    private static readonly SemaphoreSlim PaymentLock = new(1, 1);
+
+    public static Task<string> NextOrderNumber(ApplicationDbContext db) =>
+        NextNumber(db, "ORD", OrderLock, db.Orders.Select(order => order.OrderNumber));
+
+    public static Task<string> NextInvoiceNumber(ApplicationDbContext db) =>
+        NextNumber(db, "INV", InvoiceLock, db.Invoices.Select(invoice => invoice.InvoiceNumber));
+
+    public static Task<string> NextPaymentNumber(ApplicationDbContext db) =>
+        NextNumber(db, "PAY", PaymentLock, db.Payments.Select(payment => payment.PaymentNumber));
+
+    private static async Task<string> NextNumber(
+        ApplicationDbContext db,
+        string prefix,
+        SemaphoreSlim gate,
+        IQueryable<string> numbers)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            var datePrefix = $"{prefix}-{DateTime.UtcNow:yyyyMMdd}-";
+            var existing = await numbers
+                .Where(number => number.StartsWith(datePrefix))
+                .ToListAsync();
+            var next = existing
+                .Select(number => number.Length > datePrefix.Length &&
+                                  int.TryParse(number.Substring(datePrefix.Length), out var value)
+                    ? value
+                    : 0)
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+            return $"{datePrefix}{next:D4}";
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+}
+
+public static class CafeFlowConcurrency
+{
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> InvoiceLocks = new();
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SessionLocks = new();
+
+    public static SemaphoreSlim ForInvoice(Guid invoiceId) =>
+        InvoiceLocks.GetOrAdd(invoiceId, _ => new SemaphoreSlim(1, 1));
+
+    public static SemaphoreSlim ForSession(Guid sessionId) =>
+        SessionLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
 }
 public sealed record LoginRequest(string Email, string Password);
 public sealed record CreateSessionRequest(Guid TableId, Guid WaiterId);
@@ -255,5 +305,7 @@ public sealed record ReadyRequest(List<Guid> ItemIds, bool MarkAllReady);
 public sealed record DiscountRequest(string Code, decimal Amount);
 public sealed record CreateInvoiceRequest(Guid SessionId, List<DiscountRequest> Discounts);
 public sealed record CreatePaymentRequest(Guid InvoiceId, PaymentMethod Method, decimal Amount, string? ReferenceNumber, string? CardLastFour, string? UpiTransactionId);
+public sealed record CreateRefundRequest(decimal Amount, string Reason);
+public sealed record CancelOrderRequest(string Reason);
 
 public partial class Program;

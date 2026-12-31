@@ -14,7 +14,12 @@ test('each seeded staff role can sign in to its workspace', async ({ browser }) 
       const page = await context.newPage();
       await page.goto('http://localhost:4200/');
       await page.getByRole('button', { name: role.name, exact: true }).click();
+      const loginResponse = page.waitForResponse(response =>
+        response.url().endsWith('/api/auth/login') &&
+        response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      const login = await loginResponse;
+      expect(login.ok(), `Login failed for ${role.name}: ${login.status()} ${await login.text()}`).toBeTruthy();
 
       await expect(page.getByRole('heading', { name: role.heading }).first()).toBeVisible();
       await expect(page.locator('.user-details small')).toHaveText(role.name);
@@ -35,6 +40,37 @@ test('each seeded staff role can sign in to its workspace', async ({ browser }) 
 
       await page.getByRole('button', { name: 'Sign out' }).click();
       await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('staff workspace remains usable at mobile and tablet widths', async ({ browser }) => {
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 768, height: 1024 }
+  ]) {
+    const context = await browser.newContext({ viewport });
+    try {
+      const page = await context.newPage();
+      await page.goto('http://localhost:4200/');
+      await page.getByRole('button', { name: 'Owner', exact: true }).click();
+      const loginResponse = page.waitForResponse(response =>
+        response.url().endsWith('/api/auth/login') &&
+        response.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      const login = await loginResponse;
+      expect(login.ok(), `Owner login failed: ${login.status()} ${await login.text()}`).toBeTruthy();
+      await expect(page.getByRole('heading', { name: 'Floor operations' })).toBeVisible();
+      await expect(page.locator('.table')).toHaveCount(6);
+      await expect(page.locator('.workspace')).toBeVisible();
+
+      const shellWidth = await page.locator('.shell').evaluate(
+        element => (element as HTMLElement).getBoundingClientRect().width
+      );
+      expect(shellWidth).toBeLessThanOrEqual(viewport.width);
+      await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll');
     } finally {
       await context.close();
     }

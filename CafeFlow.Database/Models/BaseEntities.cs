@@ -71,7 +71,8 @@ public enum KitchenItemStatus
 {
     Pending,
     Preparing,
-    Ready
+    Ready,
+    Served
 }
 
 public class Restaurant
@@ -264,6 +265,7 @@ public class User
     public Restaurant Restaurant { get; set; } = null!;
     public ICollection<DiningSession> DiningSessions { get; set; } = new List<DiningSession>();
     public ICollection<Order> Orders { get; set; } = new List<Order>();
+    public ICollection<OrderItemStatusHistory> OrderItemStatusChanges { get; set; } = new List<OrderItemStatusHistory>();
     public ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();
     public ICollection<Payment> Payments { get; set; } = new List<Payment>();
 }
@@ -385,6 +387,30 @@ public class OrderItem
     public Order Order { get; set; } = null!;
     public MenuItem MenuItem { get; set; } = null!;
     public KitchenStation Station { get; set; } = null!;
+    public ICollection<OrderItemStatusHistory> StatusHistory { get; set; } = new List<OrderItemStatusHistory>();
+}
+
+public class OrderItemStatusHistory
+{
+    [Key]
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    [Required]
+    public Guid OrderItemId { get; set; }
+
+    [Required]
+    public KitchenItemStatus FromStatus { get; set; }
+
+    [Required]
+    public KitchenItemStatus ToStatus { get; set; }
+
+    [Required]
+    public Guid ChangedById { get; set; }
+
+    public DateTime ChangedAt { get; set; } = DateTime.UtcNow;
+
+    public OrderItem OrderItem { get; set; } = null!;
+    public User ChangedBy { get; set; } = null!;
 }
 
 public class Invoice

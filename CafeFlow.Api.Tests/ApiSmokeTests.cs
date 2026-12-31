@@ -7,6 +7,8 @@ using CafeFlow.Database.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using Xunit;
 
 namespace CafeFlow.Api.Tests;
@@ -240,6 +242,7 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         Guid foreignTableId;
         Guid foreignWaiterId;
         Guid foreignMenuItemId;
+        Guid foreignStationId;
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -292,6 +295,7 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
             foreignTableId = foreignTable.Id;
             foreignWaiterId = foreignWaiter.Id;
             foreignMenuItemId = foreignMenuItem.Id;
+            foreignStationId = foreignStation.Id;
         }
 
         var waiterLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
@@ -370,6 +374,230 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
             specialInstructions = (string?)null
         });
         Assert.Equal(HttpStatusCode.OK, matchingRestaurantMenuItem.StatusCode);
+        var foreignOrder = await matchingRestaurantMenuItem.Content.ReadFromJsonAsync<JsonElement>();
+        var foreignOrderId = foreignOrder.GetProperty("id").GetGuid();
+        var submittedForeignOrder = await client.PutAsync(
+            $"/api/orders/{foreignOrderId}/submit",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.OK, submittedForeignOrder.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var kitchenLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "kitchen@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var kitchenLogin = await kitchenLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", kitchenLogin.GetProperty("token").GetString());
+        var localKitchenTickets = await client.GetFromJsonAsync<JsonElement>("/api/kitchen/tickets");
+        Assert.DoesNotContain(localKitchenTickets.EnumerateArray(),
+            ticket => ticket.GetProperty("ticketId").GetGuid() == foreignOrderId);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var cashierLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "cashier@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var cashierLogin = await cashierLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", cashierLogin.GetProperty("token").GetString());
+        var localCashierBillableSessions = await client.GetFromJsonAsync<JsonElement>("/api/billing/sessions");
+        Assert.DoesNotContain(localCashierBillableSessions.EnumerateArray(),
+            session => session.GetProperty("id").GetGuid() == foreignSessionId);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        var secondForeignOrderResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            sessionId = foreignSessionId,
+            source = "Waiter",
+            items = new[] { new { menuItemId = foreignMenuItemId, quantity = 1 } },
+            specialInstructions = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, secondForeignOrderResponse.StatusCode);
+        var secondForeignOrder = await secondForeignOrderResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var secondForeignOrderId = secondForeignOrder.GetProperty("id").GetGuid();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var foreignStation = await db.KitchenStations
+                .SingleAsync(station => station.Id == foreignStationId);
+            foreignStation.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+        var inactiveStationSubmit = await client.PutAsync(
+            $"/api/orders/{secondForeignOrderId}/submit",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, inactiveStationSubmit.StatusCode);
+
+        Guid foreignOrderItemId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var order = await db.Orders.Include(candidate => candidate.Items)
+                .SingleAsync(candidate => candidate.Id == foreignOrderId);
+            order.Status = OrderStatus.Ready;
+            var foreignItem = order.Items.Single();
+            foreignItem.Status = KitchenItemStatus.Ready;
+            foreignOrderItemId = foreignItem.Id;
+            await db.SaveChangesAsync();
+        }
+
+        var localWaiterLogin = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "waiter@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var localWaiterLoginResult = await localWaiterLogin.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", localWaiterLoginResult.GetProperty("token").GetString());
+
+        var crossRestaurantServe = await client.PutAsync(
+            $"/api/orders/{foreignOrderId}/items/{foreignOrderItemId}/serve",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.Forbidden, crossRestaurantServe.StatusCode);
+    }
+
+    [Fact]
+    public async Task DailySales_ReportIsScopedToManagerRestaurant()
+    {
+        using var client = _factory.CreateClient();
+        var ownerLogin = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "owner@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var owner = await ownerLogin.Content.ReadFromJsonAsync<JsonElement>();
+        var ownerToken = owner.GetProperty("token").GetString();
+        var ownerId = owner.GetProperty("user").GetProperty("id").GetGuid();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+
+        var restaurants = await client.GetFromJsonAsync<JsonElement>("/api/restaurants");
+        var localRestaurantId = restaurants.EnumerateArray().First().GetProperty("id").GetGuid();
+        var tables = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{localRestaurantId}/tables");
+        var localTable = tables.EnumerateArray().First();
+        var localTableId = localTable.GetProperty("id").GetGuid();
+        var waiters = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{localRestaurantId}/waiters");
+        var localWaiterId = waiters.EnumerateArray().First().GetProperty("id").GetGuid();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var foreignRestaurant = new Restaurant
+            {
+                Name = $"Report scope {Guid.NewGuid():N}",
+                Address = "Test address",
+                Timezone = "UTC"
+            };
+            var foreignTable = new Table
+            {
+                Restaurant = foreignRestaurant,
+                TableNumber = 99,
+                Capacity = 4,
+                Location = "Test"
+            };
+            var foreignWaiter = new User
+            {
+                Restaurant = foreignRestaurant,
+                Name = "Foreign Waiter",
+                Email = $"foreign-report-{Guid.NewGuid():N}@cafeflow.test",
+                PasswordHash = "not-used",
+                Role = UserRole.Waiter
+            };
+            var localManager = new User
+            {
+                RestaurantId = localRestaurantId,
+                Name = "Report Manager",
+                Email = $"report-manager-{Guid.NewGuid():N}@cafeflow.test",
+                PasswordHash = "",
+                Role = UserRole.Manager
+            };
+            localManager.PasswordHash = new PasswordHasher<User>()
+                .HashPassword(localManager, "CafeFlow123!");
+            db.AddRange(foreignRestaurant, foreignTable, foreignWaiter, localManager);
+            await db.SaveChangesAsync();
+
+            var localSession = new DiningSession
+            {
+                RestaurantId = localRestaurantId,
+                TableId = localTableId,
+                WaiterId = localWaiterId,
+                Status = SessionStatus.PaymentPending
+            };
+            var foreignSession = new DiningSession
+            {
+                RestaurantId = foreignRestaurant.Id,
+                TableId = foreignTable.Id,
+                WaiterId = foreignWaiter.Id,
+                Status = SessionStatus.PaymentPending
+            };
+            db.DiningSessions.AddRange(localSession, foreignSession);
+            await db.SaveChangesAsync();
+
+            var localInvoice = new Invoice
+            {
+                SessionId = localSession.Id,
+                InvoiceNumber = $"INV-SCOPE-LOCAL-{Guid.NewGuid():N}",
+                Total = 12.50m,
+                Status = "Paid",
+                GeneratedById = ownerId
+            };
+            var foreignInvoice = new Invoice
+            {
+                SessionId = foreignSession.Id,
+                InvoiceNumber = $"INV-SCOPE-FOREIGN-{Guid.NewGuid():N}",
+                Total = 80m,
+                Status = "Paid",
+                GeneratedById = ownerId
+            };
+            db.Invoices.AddRange(localInvoice, foreignInvoice);
+            await db.SaveChangesAsync();
+
+            db.Payments.AddRange(
+                new Payment
+                {
+                    InvoiceId = localInvoice.Id,
+                    PaymentNumber = $"PAY-SCOPE-LOCAL-{Guid.NewGuid():N}",
+                    Status = PaymentStatus.Completed,
+                    Amount = 12.50m,
+                    ProcessedById = ownerId,
+                    ProcessedAt = DateTime.UtcNow
+                },
+                new Payment
+                {
+                    InvoiceId = foreignInvoice.Id,
+                    PaymentNumber = $"PAY-SCOPE-FOREIGN-{Guid.NewGuid():N}",
+                    Status = PaymentStatus.Completed,
+                    Amount = 80m,
+                    ProcessedById = ownerId,
+                    ProcessedAt = DateTime.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = null;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var manager = await db.Users.SingleAsync(user => user.Role == UserRole.Manager);
+            var login = await client.PostAsJsonAsync("/api/auth/login", new
+            {
+                email = manager.Email,
+                password = "CafeFlow123!"
+            });
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            var loginBody = await login.Content.ReadFromJsonAsync<JsonElement>();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer", loginBody.GetProperty("token").GetString());
+        }
+
+        var reportResponse = await client.GetAsync("/api/reports/daily-sales");
+        Assert.Equal(HttpStatusCode.OK, reportResponse.StatusCode);
+        var report = await reportResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(12.50m, report.GetProperty("totalSales").GetDecimal());
+        Assert.Equal(1, report.GetProperty("totalOrders").GetInt32());
     }
 
     [Fact]
@@ -413,7 +641,10 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         var tableId = selectedTable.GetProperty("id").GetGuid();
         var tableNumber = selectedTable.GetProperty("tableNumber").GetInt32();
         var waiters = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/waiters");
-        var waiterId = waiters.EnumerateArray().First().GetProperty("id").GetGuid();
+        var waiterId = waiters.EnumerateArray()
+            .Single(waiter => waiter.GetProperty("role").GetString() == "Waiter")
+            .GetProperty("id")
+            .GetGuid();
         var menu = await client.GetFromJsonAsync<JsonElement>($"/api/restaurants/{restaurantId}/menu");
         var menuItemId = menu.GetProperty("categories").EnumerateArray()
             .First().GetProperty("items").EnumerateArray().First().GetProperty("id").GetGuid();
@@ -422,6 +653,48 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         Assert.Equal(HttpStatusCode.OK, sessionResponse.StatusCode);
         var session = await sessionResponse.Content.ReadFromJsonAsync<JsonElement>();
         var sessionId = session.GetProperty("id").GetGuid();
+
+        var cancellationCandidateResponse = await client.PostAsJsonAsync("/api/orders", new
+        {
+            sessionId,
+            source = "Waiter",
+            items = new[] { new { menuItemId, quantity = 1, specialInstructions = (string?)null } },
+            specialInstructions = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.OK, cancellationCandidateResponse.StatusCode);
+        var cancellationCandidate = await cancellationCandidateResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var cancellationCandidateId = cancellationCandidate.GetProperty("id").GetGuid();
+
+        var missingReasonResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{cancellationCandidateId}/cancel",
+            new { reason = " " });
+        Assert.Equal(HttpStatusCode.BadRequest, missingReasonResponse.StatusCode);
+
+        var waiterLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "waiter@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var waiterLogin = await waiterLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", waiterLogin.GetProperty("token").GetString());
+        var unauthorizedCancelResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{cancellationCandidateId}/cancel",
+            new { reason = "Waiter cannot authorize cancellations" });
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedCancelResponse.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var cancelResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{cancellationCandidateId}/cancel",
+            new { reason = "Customer changed their mind" });
+        Assert.Equal(HttpStatusCode.OK, cancelResponse.StatusCode);
+        var cancelledOrder = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/orders/{cancellationCandidateId}");
+        Assert.Equal("Cancelled", cancelledOrder.GetProperty("status").GetString());
+        Assert.Equal("Customer changed their mind",
+            cancelledOrder.GetProperty("cancellationReason").GetString());
+        Assert.Equal(ownerId, cancelledOrder.GetProperty("cancelledById").GetGuid());
+        Assert.True(cancelledOrder.GetProperty("cancelledAt").GetDateTime() > DateTime.MinValue);
 
         var orderResponse = await client.PostAsJsonAsync("/api/orders", new
         {
@@ -444,8 +717,14 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         Assert.Equal(orderId, orderDetails.GetProperty("id").GetGuid());
         Assert.Equal("Submitted", orderDetails.GetProperty("status").GetString());
         var orderItem = orderDetails.GetProperty("items").EnumerateArray().Single();
+        var orderItemId = orderItem.GetProperty("id").GetGuid();
         Assert.Equal(menuItemId, orderItem.GetProperty("menuItemId").GetGuid());
         Assert.Equal(1, orderItem.GetProperty("quantity").GetInt32());
+
+        var invalidServeResponse = await client.PutAsync(
+            $"/api/orders/{orderId}/items/{orderItemId}/serve",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalidServeResponse.StatusCode);
 
         var kitchenLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
         {
@@ -472,6 +751,40 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         var remainingTickets = await client.GetFromJsonAsync<JsonElement>("/api/kitchen/tickets");
         Assert.DoesNotContain(remainingTickets.EnumerateArray(),
             item => item.GetProperty("ticketId").GetGuid() == orderId);
+
+        var waiterLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "waiter@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var waiterLogin = await waiterLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", waiterLogin.GetProperty("token").GetString());
+        var serveResponse = await client.PutAsync(
+            $"/api/orders/{orderId}/items/{orderItemId}/serve",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.OK, serveResponse.StatusCode);
+        var servedOrderResponse = await client.GetAsync($"/api/orders/{orderId}");
+        var servedOrder = await servedOrderResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Served", servedOrder.GetProperty("status").GetString());
+        var servedItem = servedOrder.GetProperty("items").EnumerateArray().Single();
+        Assert.Equal("Served", servedItem.GetProperty("status").GetString());
+        var statusHistory = servedItem.GetProperty("statusHistory").EnumerateArray().ToArray();
+        Assert.Equal(2, statusHistory.Length);
+        Assert.Equal("Pending", statusHistory[0].GetProperty("fromStatus").GetString());
+        Assert.Equal("Ready", statusHistory[0].GetProperty("toStatus").GetString());
+        Assert.Equal("Ready", statusHistory[1].GetProperty("fromStatus").GetString());
+        Assert.Equal("Served", statusHistory[1].GetProperty("toStatus").GetString());
+        Assert.All(statusHistory, history =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(history.GetProperty("changedByName").GetString()));
+            Assert.True(history.GetProperty("changedAt").GetDateTime() > DateTime.MinValue);
+        });
+
+        var duplicateServeResponse = await client.PutAsync(
+            $"/api/orders/{orderId}/items/{orderItemId}/serve",
+            new StringContent(""));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, duplicateServeResponse.StatusCode);
 
         var cashierLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
         {
@@ -504,7 +817,30 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         Assert.Equal(invoiceId, billableSession.GetProperty("invoice").GetProperty("invoiceId").GetGuid());
         Assert.Equal("Generated", billableSession.GetProperty("invoice").GetProperty("status").GetString());
 
-        var paymentResponse = await client.PostAsJsonAsync("/api/payments", new
+        var unverifiedCardResponse = await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId,
+            method = "Card",
+            amount = total,
+            referenceNumber = "card-attempt-1",
+            cardLastFour = "4242",
+            upiTransactionId = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.Accepted, unverifiedCardResponse.StatusCode);
+        var unverifiedCard = await unverifiedCardResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Pending", unverifiedCard.GetProperty("status").GetString());
+        Assert.True(unverifiedCard.GetProperty("verificationRequired").GetBoolean());
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var savedCardPayment = await db.Payments.SingleAsync(payment =>
+                payment.Id == unverifiedCard.GetProperty("paymentId").GetGuid());
+            Assert.Equal(PaymentStatus.Pending, savedCardPayment.Status);
+            Assert.Null(savedCardPayment.VerifiedAt);
+            Assert.Null(savedCardPayment.VerifiedById);
+        }
+
+        var firstPaymentTask = client.PostAsJsonAsync("/api/payments", new
         {
             invoiceId,
             method = "Cash",
@@ -513,10 +849,51 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
             cardLastFour = (string?)null,
             upiTransactionId = (string?)null
         });
-        Assert.Equal(HttpStatusCode.OK, paymentResponse.StatusCode);
+        var secondPaymentTask = client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId,
+            method = "Cash",
+            amount = total,
+            referenceNumber = (string?)null,
+            cardLastFour = (string?)null,
+            upiTransactionId = (string?)null
+        });
+        var paymentResponses = await Task.WhenAll(firstPaymentTask, secondPaymentTask);
+        Assert.Equal(1, paymentResponses.Count(response => response.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(1, paymentResponses.Count(response =>
+            response.StatusCode == HttpStatusCode.UnprocessableEntity));
+        var successfulPayment = paymentResponses.Single(response =>
+            response.StatusCode == HttpStatusCode.OK);
+        var successfulPaymentBody = await successfulPayment.Content.ReadFromJsonAsync<JsonElement>();
+        var paymentId = successfulPaymentBody.GetProperty("paymentId").GetGuid();
 
         var closeResponse = await client.PutAsJsonAsync($"/api/sessions/{sessionId}/close", new { });
         Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+
+        var partialRefundResponse = await client.PostAsJsonAsync(
+            $"/api/payments/{paymentId}/refund",
+            new { amount = total / 2, reason = "Customer requested a partial refund" });
+        Assert.Equal(HttpStatusCode.OK, partialRefundResponse.StatusCode);
+
+        var overRefundResponse = await client.PostAsJsonAsync(
+            $"/api/payments/{paymentId}/refund",
+            new { amount = total, reason = "Attempt to exceed payment balance" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, overRefundResponse.StatusCode);
+
+        var missingReasonRefundResponse = await client.PostAsJsonAsync(
+            $"/api/payments/{paymentId}/refund",
+            new { amount = 1m, reason = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, missingReasonRefundResponse.StatusCode);
+
+        var fullRefundResponse = await client.PostAsJsonAsync(
+            $"/api/payments/{paymentId}/refund",
+            new { amount = total - (total / 2), reason = "Customer cancelled the remaining charge" });
+        Assert.Equal(HttpStatusCode.OK, fullRefundResponse.StatusCode);
+
+        var pendingRefundResponse = await client.PostAsJsonAsync(
+            $"/api/payments/{unverifiedCard.GetProperty("paymentId").GetGuid()}/refund",
+            new { amount = 1m, reason = "Cannot refund an unverified payment" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, pendingRefundResponse.StatusCode);
     }
 
     [Fact]
@@ -560,27 +937,76 @@ public class ApiSmokeTests : IClassFixture<WebApplicationFactory<Program>>, IDis
         client.DefaultRequestHeaders.Add("X-QR-Token", qrToken);
         var menu = await client.GetFromJsonAsync<JsonElement>("/api/qr/menu");
         Assert.Equal(table.GetProperty("tableNumber").GetInt32(), menu.GetProperty("tableNumber").GetInt32());
-        var menuItem = menu.GetProperty("categories").EnumerateArray()
-            .First().GetProperty("items").EnumerateArray().First();
-        var menuItemId = menuItem.GetProperty("id").GetGuid();
-        var menuItemPrice = menuItem.GetProperty("price").GetDecimal();
+        var menuItems = menu.GetProperty("categories").EnumerateArray()
+            .SelectMany(category => category.GetProperty("items").EnumerateArray())
+            .Take(2)
+            .ToArray();
+        Assert.Equal(2, menuItems.Length);
+        var requestedItems = menuItems.Select(menuItem => new
+        {
+            menuItemId = menuItem.GetProperty("id").GetGuid(),
+            quantity = 1,
+            specialInstructions = (string?)null
+        }).ToArray();
 
         var orderResponse = await client.PostAsJsonAsync("/api/qr/orders", new
         {
-            items = new[] { new { menuItemId, quantity = 2, specialInstructions = "No sugar" } },
+            items = requestedItems,
             specialInstructions = (string?)null
         });
         Assert.Equal(HttpStatusCode.OK, orderResponse.StatusCode);
         var order = await orderResponse.Content.ReadFromJsonAsync<JsonElement>();
         var orderId = order.GetProperty("id").GetGuid();
         Assert.Equal("Submitted", order.GetProperty("status").GetString());
-        Assert.Equal(menuItemPrice * 2, order.GetProperty("subtotal").GetDecimal());
+        Assert.Equal(menuItems.Sum(item => item.GetProperty("price").GetDecimal()),
+            order.GetProperty("subtotal").GetDecimal());
+        Assert.Equal(2, order.GetProperty("totalItems").GetInt32());
+        Assert.Equal(0, order.GetProperty("readyItems").GetInt32());
 
         var orderStatus = await client.GetFromJsonAsync<JsonElement>($"/api/qr/orders/{orderId}");
         Assert.Equal("Submitted", orderStatus.GetProperty("status").GetString());
+        Assert.Equal(2, orderStatus.GetProperty("totalItems").GetInt32());
+        Assert.Equal(0, orderStatus.GetProperty("readyItems").GetInt32());
         var qrSession = await client.GetFromJsonAsync<JsonElement>("/api/qr/session");
         Assert.Equal("Occupied", qrSession.GetProperty("status").GetString());
-        Assert.Single(qrSession.GetProperty("orders").EnumerateArray());
+        var sessionOrder = qrSession.GetProperty("orders").EnumerateArray().Single();
+        Assert.Equal(2, sessionOrder.GetProperty("totalItems").GetInt32());
+        Assert.Equal(0, sessionOrder.GetProperty("readyItems").GetInt32());
+
+        var kitchenLoginResponse = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "kitchen@cafeflow.local",
+            password = "CafeFlow123!"
+        });
+        var kitchenLogin = await kitchenLoginResponse.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", kitchenLogin.GetProperty("token").GetString());
+        var kitchenTickets = await client.GetFromJsonAsync<JsonElement>("/api/kitchen/tickets");
+        var ticket = kitchenTickets.EnumerateArray()
+            .Single(item => item.GetProperty("ticketId").GetGuid() == orderId);
+        var itemIds = ticket.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("itemId").GetGuid())
+            .ToArray();
+        var readyResponse = await client.PutAsJsonAsync($"/api/kitchen/tickets/{orderId}/ready", new
+        {
+            itemIds = new[] { itemIds[0] },
+            markAllReady = false
+        });
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+
+        orderStatus = await client.GetFromJsonAsync<JsonElement>($"/api/qr/orders/{orderId}");
+        Assert.Equal("Preparing", orderStatus.GetProperty("status").GetString());
+        Assert.Equal(1, orderStatus.GetProperty("readyItems").GetInt32());
+
+        readyResponse = await client.PutAsJsonAsync($"/api/kitchen/tickets/{orderId}/ready", new
+        {
+            itemIds = new[] { itemIds[1] },
+            markAllReady = false
+        });
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+        orderStatus = await client.GetFromJsonAsync<JsonElement>($"/api/qr/orders/{orderId}");
+        Assert.Equal("Ready", orderStatus.GetProperty("status").GetString());
+        Assert.Equal(2, orderStatus.GetProperty("readyItems").GetInt32());
 
         var billRequest = await client.PostAsJsonAsync("/api/qr/bill-request", new { });
         Assert.Equal(HttpStatusCode.OK, billRequest.StatusCode);

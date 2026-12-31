@@ -75,7 +75,9 @@ public sealed class SessionsController : ControllerBase
     public async Task<IActionResult> Get(Guid id)
     {
         var session = await _db.DiningSessions.FindAsync(id);
-        return session is null ? NotFound() : Ok(session);
+        if (session is null) return NotFound();
+        if (!CanAccessRestaurant(session.RestaurantId)) return Forbid();
+        return Ok(session);
     }
 
     [HttpPut("{id:guid}/close")]
@@ -85,6 +87,7 @@ public sealed class SessionsController : ControllerBase
         var session = await _db.DiningSessions.Include(s => s.Table).Include(s => s.Invoices)
             .FirstOrDefaultAsync(s => s.Id == id);
         if (session is null) return NotFound();
+        if (!CanAccessRestaurant(session.RestaurantId)) return Forbid();
         if (!session.Invoices.Any(i => i.Status == "Paid"))
             return UnprocessableEntity(Error("BUSINESS_007", "Session can only close after payment is complete"));
 

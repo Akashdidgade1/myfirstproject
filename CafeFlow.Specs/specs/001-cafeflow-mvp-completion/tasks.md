@@ -9,7 +9,7 @@
 
 - [x] T001 [US1] Replace EF entity serialization in `CafeFlow.Api/Controllers/OrdersController.cs` with an explicit order response projection.
 - [x] T002 [US1] Add an API integration assertion for `GET /api/orders/{id}` including persisted item details in `CafeFlow.Api.Tests/ApiSmokeTests.cs`.
-- [ ] T003 [US1] Run the QR-to-paid-session Playwright flow against the rebuilt local API and Angular servers; API tests and Angular build pass, but the currently running API predates the QR endpoints.
+- [x] T003 [US1] Run the QR-to-paid-session Playwright flow against the rebuilt local API and Angular servers.
 
 ## Phase 2: User Story 1 - QR Dining Session (P1)
 
@@ -27,28 +27,28 @@
 
 - [x] T009 [US2] Enforce restaurant/table/waiter scope on session creation in `CafeFlow.Api/Controllers/SessionsController.cs`.
 - [x] T010 [US2] Enforce session, menu item, and station restaurant consistency when creating orders in `CafeFlow.Api/Controllers/OrdersController.cs`.
-- [ ] T011 [US2] Add order-item served/status transitions and audit data in the API/domain model.
-- [ ] T012 [US2] Add API tests for cross-restaurant rejection, invalid transitions, and duplicate active sessions in `CafeFlow.Api.Tests/`.
-- [ ] T013 [US2] Verify waiter floor/table assignment and serve/bill flow in `CafeFlow.Frontend/e2e/`.
+- [x] T011 [US2] Add order-item served/status transitions and audit data in the API/domain model.
+- [x] T012 [US2] Add API tests for cross-restaurant rejection, invalid transitions, and duplicate active sessions in `CafeFlow.Api.Tests/`.
+- [x] T013 [US2] Verify waiter floor/table assignment and serve/bill flow in `CafeFlow.Frontend/e2e/`.
 
 ## Phase 4: User Story 3 - Kitchen, Billing, and Operations (P1)
 
 **Goal**: Kitchen stations receive correctly scoped tickets; payment, refunds, reporting, and live updates preserve integrity.
 
-- [ ] T014 [US3] Enforce active station and restaurant ownership in kitchen routing in `CafeFlow.Api/Controllers/OrdersController.cs` and `KitchenController.cs`.
-- [ ] T015 [US3] Make invoice/payment balance checks safe under concurrent requests in `CafeFlow.Api/Controllers/BillingController.cs` and `PaymentsController.cs`.
-- [ ] T016 [US3] Implement authorized refund recording with reason, actor, and payment-balance validation in `CafeFlow.Api/Controllers/PaymentsController.cs`.
-- [ ] T017 [US3] Scope reports and operational queries to the authenticated user's restaurant in `CafeFlow.Api/Controllers/`.
-- [ ] T018 [US3] Add targeted tests for station routing, concurrent/over-balance payment, refunds, and restaurant authorization in `CafeFlow.Api.Tests/`.
-- [ ] T019 [US3] Verify SignalR reconnect/refresh behavior and responsive layouts at 360px and tablet widths in `CafeFlow.Frontend/`.
+- [x] T014 [US3] Enforce active station and restaurant ownership in kitchen routing in `CafeFlow.Api/Controllers/OrdersController.cs` and `KitchenController.cs`.
+- [x] T015 [US3] Make invoice/payment balance checks safe under concurrent requests in `CafeFlow.Api/Controllers/BillingController.cs` and `PaymentsController.cs`.
+- [x] T016 [US3] Implement authorized refund recording with reason, actor, and payment-balance validation in `CafeFlow.Api/Controllers/PaymentsController.cs`.
+- [x] T017 [US3] Scope reports and operational queries to the authenticated user's restaurant in `CafeFlow.Api/Controllers/`.
+- [x] T018 [US3] Add targeted tests for station routing, concurrent/over-balance payment, refunds, and restaurant authorization in `CafeFlow.Api.Tests/`.
+- [x] T019 [US3] Verify SignalR reconnect/refresh behavior and responsive layouts at 360px and tablet widths in `CafeFlow.Frontend/`.
 
 ## Phase 5: Schema and Acceptance Verification
 
 **Purpose**: Close cross-cutting acceptance criteria without risking existing SQL data.
 
 - [x] T020 Preserve the historical EF migration, add a current-model migration baseline, and document safe SQL Server migration steps.
-- [ ] T021 Reconcile all requirements FR-001–FR-020 and success criteria SC-001–SC-010 against automated test evidence in `CafeFlow.Specs/specs/001-cafeflow-mvp-completion/`.
-- [ ] T022 Update `CafeFlow.Specs/specs/README.md` with final delivered scope and remaining known limitations.
+- [x] T021 Reconcile all requirements FR-001–FR-020 and success criteria SC-001–SC-010 against automated test evidence in `CafeFlow.Specs/specs/001-cafeflow-mvp-completion/`.
+- [x] T022 Update `CafeFlow.Specs/specs/README.md` with final delivered scope and remaining known limitations.
 - [x] T023 [US3] Add and run one Playwright UI test covering Owner, Waiter, Kitchen, and Cashier demo workspaces in `CafeFlow.Frontend/e2e/role-access.spec.ts`.
 
 ## Dependencies and Execution

@@ -20,6 +20,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<DiningSession> DiningSessions => Set<DiningSession>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderItemStatusHistory> OrderItemStatusHistories => Set<OrderItemStatusHistory>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Refund> Refunds => Set<Refund>();
@@ -147,6 +148,18 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.HasOne(i => i.Station)
                 .WithMany(s => s.OrderItems)
                 .HasForeignKey(i => i.StationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OrderItemStatusHistory>(entity =>
+        {
+            entity.HasOne(history => history.OrderItem)
+                .WithMany(item => item.StatusHistory)
+                .HasForeignKey(history => history.OrderItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(history => history.ChangedBy)
+                .WithMany(user => user.OrderItemStatusChanges)
+                .HasForeignKey(history => history.ChangedById)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

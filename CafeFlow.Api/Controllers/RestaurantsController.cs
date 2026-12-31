@@ -33,13 +33,16 @@ public sealed class RestaurantsController : ControllerBase
     public async Task<IActionResult> GetRestaurant(Guid id)
     {
         var restaurant = await _db.Restaurants.FindAsync(id);
-        return restaurant is null ? NotFound() : Ok(restaurant);
+        if (restaurant is null) return NotFound();
+        if (!CanAccessRestaurant(restaurant.Id)) return Forbid();
+        return Ok(restaurant);
     }
 
     [HttpGet("restaurants/{restaurantId:guid}/waiters")]
     [Authorize(Policy = "Operations")]
     public async Task<IActionResult> GetWaiters(Guid restaurantId)
     {
+        if (!CanAccessRestaurant(restaurantId)) return Forbid();
         var waiters = await _db.Users
             .Where(u => u.RestaurantId == restaurantId && u.IsActive &&
                         (u.Role == CafeFlow.Database.Models.UserRole.Waiter ||
@@ -52,15 +55,19 @@ public sealed class RestaurantsController : ControllerBase
     [HttpGet("restaurants/{restaurantId:guid}/tables")]
     [Authorize(Policy = "Operations")]
     public async Task<IActionResult> GetTables(Guid restaurantId) =>
-        Ok(await _db.Tables.Where(t => t.RestaurantId == restaurantId)
-            .OrderBy(t => t.TableNumber).ToListAsync());
+        CanAccessRestaurant(restaurantId)
+            ? Ok(await _db.Tables.Where(t => t.RestaurantId == restaurantId)
+                .OrderBy(t => t.TableNumber).ToListAsync())
+            : Forbid();
 
     [HttpGet("tables/{id:guid}")]
     [Authorize(Policy = "Operations")]
     public async Task<IActionResult> GetTable(Guid id)
     {
         var table = await _db.Tables.FindAsync(id);
-        return table is null ? NotFound() : Ok(table);
+        if (table is null) return NotFound();
+        if (!CanAccessRestaurant(table.RestaurantId)) return Forbid();
+        return Ok(table);
     }
 
     [HttpGet("restaurants/{restaurantId:guid}/menu")]
@@ -91,5 +98,12 @@ public sealed class RestaurantsController : ControllerBase
                 })
             })
         });
+    }
+
+    private bool CanAccessRestaurant(Guid restaurantId)
+    {
+        if (User.IsInRole("Owner")) return true;
+        return Guid.TryParse(User.FindFirstValue("restaurantId"), out var userRestaurantId) &&
+               userRestaurantId == restaurantId;
     }
 }

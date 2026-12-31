@@ -378,6 +378,36 @@ namespace CafeFlow.Database.Migrations
                     b.ToTable("OrderItems");
                 });
 
+            modelBuilder.Entity("CafeFlow.Database.Models.OrderItemStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ChangedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("FromStatus")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ToStatus")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangedById");
+
+                    b.HasIndex("OrderItemId");
+
+                    b.ToTable("OrderItemStatusHistories");
+                });
+
             modelBuilder.Entity("CafeFlow.Database.Models.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -826,6 +856,25 @@ namespace CafeFlow.Database.Migrations
                     b.Navigation("Station");
                 });
 
+            modelBuilder.Entity("CafeFlow.Database.Models.OrderItemStatusHistory", b =>
+                {
+                    b.HasOne("CafeFlow.Database.Models.User", "ChangedBy")
+                        .WithMany("OrderItemStatusChanges")
+                        .HasForeignKey("ChangedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CafeFlow.Database.Models.OrderItem", "OrderItem")
+                        .WithMany("StatusHistory")
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ChangedBy");
+
+                    b.Navigation("OrderItem");
+                });
+
             modelBuilder.Entity("CafeFlow.Database.Models.Payment", b =>
                 {
                     b.HasOne("CafeFlow.Database.Models.Invoice", "Invoice")
@@ -951,6 +1000,11 @@ namespace CafeFlow.Database.Migrations
                     b.Navigation("Items");
                 });
 
+            modelBuilder.Entity("CafeFlow.Database.Models.OrderItem", b =>
+                {
+                    b.Navigation("StatusHistory");
+                });
+
             modelBuilder.Entity("CafeFlow.Database.Models.Payment", b =>
                 {
                     b.Navigation("Refunds");
@@ -981,6 +1035,8 @@ namespace CafeFlow.Database.Migrations
                     b.Navigation("DiningSessions");
 
                     b.Navigation("Invoices");
+
+                    b.Navigation("OrderItemStatusChanges");
 
                     b.Navigation("Orders");
 

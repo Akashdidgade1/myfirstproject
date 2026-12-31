@@ -28,7 +28,7 @@ test('waiter order flows through kitchen and cashier payment', async ({ page }) 
     response.url().endsWith('/api/qr/orders') && response.request().method() === 'POST');
   await customerPage.getByRole('button', { name: 'Place order' }).click();
   const orderResponse = await orderResponsePromise;
-  expect(orderResponse.ok()).toBeTruthy();
+  expect(orderResponse.ok(), `QR order failed: ${orderResponse.status()} ${await orderResponse.text()}`).toBeTruthy();
   const { id: orderId } = await orderResponse.json();
   await expect(customerPage.getByRole('status')).toContainText('sent to the kitchen');
   await expect(customerPage.locator('.customer-order')).toContainText('Submitted');
@@ -42,8 +42,31 @@ test('waiter order flows through kitchen and cashier payment', async ({ page }) 
 
   const ticket = page.locator('.ticket').filter({ hasText: orderId.slice(0, 8) });
   await expect(ticket).toBeVisible();
+  const readyResponsePromise = page.waitForResponse(response =>
+    response.url().includes(`/api/kitchen/tickets/${orderId}/ready`) &&
+    response.request().method() === 'PUT');
   await ticket.getByRole('button', { name: 'Mark ready' }).click();
+  const readyResponse = await readyResponsePromise;
+  expect(readyResponse.ok(), `Kitchen ready failed: ${readyResponse.status()} ${await readyResponse.text()}`).toBeTruthy();
   await expect(ticket).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Waiter', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Floor operations' })).toBeVisible();
+  const waiterToken = await page.evaluate(() => localStorage.getItem('cafeflow_token'));
+  expect(waiterToken).toBeTruthy();
+  const orderDetailsResponse = await page.request.get(`http://localhost:5173/api/orders/${orderId}`, {
+    headers: { Authorization: `Bearer ${waiterToken}` }
+  });
+  expect(orderDetailsResponse.ok()).toBeTruthy();
+  const orderDetails = await orderDetailsResponse.json();
+  const waiterItemId = orderDetails.items[0].id;
+  const serveResponse = await page.request.put(
+    `http://localhost:5173/api/orders/${orderId}/items/${waiterItemId}/serve`,
+    { headers: { Authorization: `Bearer ${waiterToken}` } }
+  );
+  expect(serveResponse.ok()).toBeTruthy();
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Cashier', exact: true }).click();

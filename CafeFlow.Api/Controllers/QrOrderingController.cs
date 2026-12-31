@@ -120,7 +120,9 @@ public sealed class QrOrderingController : ControllerBase
     {
         var qrSession = await GetValidSession(token);
         if (qrSession is null) return Unauthorized(Error("AUTH_003", "QR session is invalid or expired"));
-        var session = await _db.DiningSessions.Include(s => s.Orders)
+        var session = await _db.DiningSessions
+            .Include(s => s.Orders)
+                .ThenInclude(order => order.Items)
             .AsNoTracking()
             .FirstOrDefaultAsync(s =>
                 s.TableId == qrSession.TableId &&
@@ -138,7 +140,9 @@ public sealed class QrOrderingController : ControllerBase
                 id = order.Id,
                 orderNumber = order.OrderNumber,
                 status = order.Status.ToString(),
-                total = order.Total
+                total = order.Total,
+                totalItems = order.Items.Count,
+                readyItems = order.Items.Count(item => item.Status == KitchenItemStatus.Ready)
             })
         });
     }
@@ -177,7 +181,7 @@ public sealed class QrOrderingController : ControllerBase
 
         var order = new Order
         {
-            OrderNumber = $"ORD-{DateTime.UtcNow:yyyyMMdd}-{Interlocked.Increment(ref CafeFlowSequences.Order):D4}",
+            OrderNumber = await CafeFlowSequences.NextOrderNumber(_db),
             RestaurantId = qrSession.RestaurantId,
             SessionId = session.Id,
             CreatedById = session.WaiterId,
@@ -230,7 +234,9 @@ public sealed class QrOrderingController : ControllerBase
             status = order.Status.ToString(),
             subtotal = order.Subtotal,
             taxTotal = order.TaxTotal,
-            total = order.Total
+            total = order.Total,
+            totalItems = order.Items.Count,
+            readyItems = order.Items.Count(item => item.Status == KitchenItemStatus.Ready)
         });
     }
 
@@ -249,7 +255,9 @@ public sealed class QrOrderingController : ControllerBase
              s.Status == SessionStatus.PaymentPending));
         if (activeSession is null) return Conflict(Error("BUSINESS_001", "The dining session is no longer open"));
 
-        var order = await _db.Orders.AsNoTracking()
+        var order = await _db.Orders
+            .Include(o => o.Items)
+            .AsNoTracking()
             .FirstOrDefaultAsync(o => o.Id == orderId && o.SessionId == activeSession.Id);
         if (order is null) return NotFound();
 
@@ -258,7 +266,9 @@ public sealed class QrOrderingController : ControllerBase
             id = order.Id,
             orderNumber = order.OrderNumber,
             status = order.Status.ToString(),
-            total = order.Total
+            total = order.Total,
+            totalItems = order.Items.Count,
+            readyItems = order.Items.Count(item => item.Status == KitchenItemStatus.Ready)
         });
     }
 

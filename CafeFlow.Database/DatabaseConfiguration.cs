@@ -43,6 +43,7 @@ public interface IApplicationDbContext
     DbSet<DiningSession> DiningSessions { get; }
     DbSet<Order> Orders { get; }
     DbSet<OrderItem> OrderItems { get; }
+    DbSet<OrderItemStatusHistory> OrderItemStatusHistories { get; }
     DbSet<Invoice> Invoices { get; }
     DbSet<Payment> Payments { get; }
     DbSet<Refund> Refunds { get; }

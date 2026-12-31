@@ -18,9 +18,18 @@ interface KitchenTicket { ticketId: string; stationId: string; receivedAt: strin
 interface AuthUser { id: string; name: string; role: string; restaurantId?: string; }
 interface DailySales { date: string; totalSales: number; totalOrders: number; averageOrderValue: number; }
 interface QrMenu { tableNumber: number; categories: Category[]; }
-interface QrOrder { id: string; orderNumber: string; status: string; total: number; }
+interface QrOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  total: number;
+  totalItems: number;
+  readyItems: number;
+}
 interface QrSessionToken { token: string; tableNumber: number; expiresAt: string; }
 interface QrSessionState { tableNumber: number; status: string; orders: QrOrder[]; }
+interface OrderItemStatus { id: string; status: string; }
+interface OrderDetails { id: string; status: string; items: OrderItemStatus[]; }
 
 @Component({
   selector: 'cf-root',
@@ -46,6 +55,8 @@ export class AppComponent implements OnInit, OnDestroy {
   sessionId = '';
   cart: CartItem[] = [];
   orderId = '';
+  orderStatus = '';
+  orderItems: OrderItemStatus[] = [];
   invoice: Invoice | null = null;
   billingSessions: BillingSession[] = [];
   selectedBillingSessionId = '';
@@ -123,6 +134,15 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private connectNotifications() {
     this.notifications.connect(this.token).then(() => {
+      const refreshLiveState = () => {
+        if (!this.token || !this.user) return;
+        this.loadRestaurant();
+        if (this.canUseKitchen) this.loadKitchenTickets();
+        if (this.hasRole('Owner', 'Manager')) this.loadDailySales();
+        if (this.hasRole('Cashier')) this.loadBillingSessions();
+      };
+      this.notifications.onReconnected(() => refreshLiveState());
+      this.notifications.onClose(() => refreshLiveState());
       if (this.canManageFloor) {
         this.notifications.on('TableStatusChanged', () => this.loadTables());
         this.notifications.on('MenuItemUpdated', () => {
@@ -425,6 +445,36 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.cart.reduce((total, entry) => total + entry.item.price * entry.quantity, 0);
   }
 
+  qrOrderProgress(order: QrOrder) {
+    if (['Ready', 'Served', 'Completed'].includes(order.status)) return 100;
+    if (order.status === 'Preparing') {
+      const totalItems = Math.max(order.totalItems, 1);
+      const readyItems = Math.min(order.readyItems, totalItems);
+      return Math.round(20 + (readyItems / totalItems) * 70);
+    }
+    return order.status === 'Accepted' ? 20 : 10;
+  }
+
+  qrOrderProgressLabel(order: QrOrder) {
+    switch (order.status) {
+      case 'Submitted':
+        return 'Order received — waiting for the kitchen';
+      case 'Accepted':
+        return 'The kitchen accepted your order';
+      case 'Preparing':
+        return `${order.readyItems} of ${order.totalItems} items ready`;
+      case 'Ready':
+        return 'Ready from the kitchen';
+      case 'Served':
+      case 'Completed':
+        return 'Order complete';
+      case 'Cancelled':
+        return 'Order cancelled';
+      default:
+        return order.status;
+    }
+  }
+
   placeOrder() {
     if (!this.sessionId || !this.cart.length) return;
     this.http.post<any>(`${this.apiUrl}/orders`, {
@@ -439,6 +489,8 @@ export class AppComponent implements OnInit, OnDestroy {
     }).subscribe({
       next: order => {
         this.orderId = order.id;
+        this.orderStatus = order.status;
+        this.orderItems = [];
         this.message = `Order ${order.orderNumber} created`;
         this.cart = [];
       },
@@ -449,9 +501,44 @@ export class AppComponent implements OnInit, OnDestroy {
   submitOrder() {
     if (!this.orderId) return;
     this.http.put<any>(`${this.apiUrl}/orders/${this.orderId}/submit`, {}).subscribe({
-      next: () => this.message = 'Order submitted to the kitchen',
+      next: () => {
+        this.orderStatus = 'Submitted';
+        this.message = 'Order submitted to the kitchen';
+        this.refreshOrderStatus();
+      },
       error: error => this.message = this.errorMessage(error, 'Unable to submit order.')
     });
+  }
+
+  refreshOrderStatus() {
+    if (!this.orderId) return;
+    this.http.get<OrderDetails>(`${this.apiUrl}/orders/${this.orderId}`).subscribe({
+      next: order => {
+        this.orderStatus = order.status;
+        this.orderItems = order.items;
+      },
+      error: error => this.message = this.errorMessage(error, 'Unable to refresh order status.')
+    });
+  }
+
+  serveReadyItems() {
+    if (!this.orderId) return;
+    const readyItems = this.orderItems.filter(item => item.status === 'Ready');
+    if (!readyItems.length) return;
+
+    const serveNext = (index: number) => {
+      if (index >= readyItems.length) {
+        this.message = 'Ready items marked served';
+        this.refreshOrderStatus();
+        return;
+      }
+      this.http.put<any>(`${this.apiUrl}/orders/${this.orderId}/items/${readyItems[index].id}/serve`, {})
+        .subscribe({
+          next: () => serveNext(index + 1),
+          error: error => this.message = this.errorMessage(error, 'Unable to mark item served.')
+        });
+    };
+    serveNext(0);
   }
 
   generateInvoice() {

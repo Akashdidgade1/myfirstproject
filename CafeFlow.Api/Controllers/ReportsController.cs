@@ -1,5 +1,6 @@
 using CafeFlow.Database;
 using CafeFlow.Database.Models;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,11 +22,20 @@ public sealed class ReportsController : ControllerBase
         var reportDate = date ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var start = reportDate.ToDateTime(TimeOnly.MinValue);
         var end = start.AddDays(1);
-        var payments = await _db.Payments
+        var query = _db.Payments
+            .Include(payment => payment.Invoice)
+            .ThenInclude(invoice => invoice.Session)
             .Where(p => p.ProcessedAt >= start &&
                         p.ProcessedAt < end &&
-                        p.Status == PaymentStatus.Completed)
-            .ToListAsync();
+                        p.Status == PaymentStatus.Completed);
+        if (!User.IsInRole("Owner"))
+        {
+            if (!Guid.TryParse(User.FindFirstValue("restaurantId"), out var restaurantId))
+                return Forbid();
+            query = query.Where(payment =>
+                payment.Invoice.Session.RestaurantId == restaurantId);
+        }
+        var payments = await query.ToListAsync();
         return Ok(new
         {
             date = reportDate,

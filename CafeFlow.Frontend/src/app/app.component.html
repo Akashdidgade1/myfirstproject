@@ -84,9 +84,29 @@
         <div><p class="eyebrow">Progress</p><h2>Your orders</h2></div>
       </div>
       <article class="customer-order" *ngFor="let order of qrOrders">
-        <strong>{{ order.orderNumber }}</strong>
-        <span class="status-pill">{{ order.status }}</span>
-        <b>{{ order.total | currency }}</b>
+        <div class="customer-order-heading">
+          <strong>{{ order.orderNumber }}</strong>
+          <div class="customer-order-meta">
+            <span class="status-pill">{{ order.status }}</span>
+            <b>{{ order.total | currency }}</b>
+          </div>
+        </div>
+        <div class="order-progress" *ngIf="order.status !== 'Cancelled'">
+          <div class="progress-label">
+            <span>{{ qrOrderProgressLabel(order) }}</span>
+            <span *ngIf="order.totalItems">{{ order.readyItems }} / {{ order.totalItems }} ready</span>
+          </div>
+          <div
+            class="progress-track"
+            role="progressbar"
+            [attr.aria-label]="'Kitchen progress for order ' + order.orderNumber"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [attr.aria-valuenow]="qrOrderProgress(order)">
+            <span [style.width.%]="qrOrderProgress(order)"></span>
+          </div>
+        </div>
+        <p *ngIf="order.status === 'Cancelled'" class="order-cancelled">{{ qrOrderProgressLabel(order) }}</p>
       </article>
       <button class="secondary" [disabled]="qrSessionStatus !== 'Occupied' || !qrOrders.length" (click)="requestQrBill()">
         {{ qrBillRequested ? 'Bill requested' : 'Request bill' }}
@@ -265,6 +285,10 @@
         <div class="total"><span>Estimated subtotal</span><strong>{{ cartTotal() | currency }}</strong></div>
         <button class="primary" [disabled]="!sessionId || !cart.length" (click)="placeOrder()">Create order</button>
         <button class="secondary" [disabled]="!orderId" (click)="submitOrder()">Send to kitchen</button>
+        <button class="secondary" [disabled]="orderStatus !== 'Ready' || !orderItems.length" (click)="serveReadyItems()">
+          Mark ready items served
+        </button>
+        <button class="link" [disabled]="!orderId" (click)="refreshOrderStatus()">Refresh order status</button>
 
         <div class="subsection" *ngIf="canBill">
           <div class="panel-heading"><h3>Billing</h3></div>
